@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500" width="400" height="500" role="img" aria-labelledby="portrait-title portrait-desc">
+  <title id="portrait-title">Portrait placeholder for Gunner</title>
+  <desc id="portrait-desc">Minimal editorial geometric composition in warm stone, muted sand, and deep navy.</desc>
+  <rect width="400" height="500" fill="#E8E0D2"/>
+  <path d="M0 340 L400 180 L400 500 L0 500 Z" fill="#132238" opacity="0.12"/>
+  <circle cx="200" cy="184" r="62" fill="#132238"/>
+  <path d="M96 420 C96 322 142 276 200 276 C258 276 304 322 304 420 L304 500 L96 500 Z" fill="#132238"/>
+  <circle cx="200" cy="184" r="78" fill="none" stroke="#C9A982" stroke-width="2" opacity="0.85"/>
+  <line x1="40" y1="40" x2="112" y2="40" stroke="#C9A982" stroke-width="2"/>
+  <line x1="40" y1="40" x2="40" y2="112" stroke="#C9A982" stroke-width="2"/>
+</svg>
