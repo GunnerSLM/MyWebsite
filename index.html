@@ -53,11 +53,22 @@
         >GitHub</a>
         <a
           href="mailto:gunner@example.com"
-          class="contact-link"
+          class="contact-link contact-email"
           data-contact-email="gunner@example.com"
-        >gunner@example.com</a>
+        >
+          <span class="contact-email-text">gunner@example.com</span>
+          <span class="contact-copy-badge" aria-hidden="true">Copied</span>
+        </a>
+        <span
+          class="sr-only"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          data-copy-status
+        ></span>
       </nav>
     </footer>
   </div>
+  <script type="module" src="scripts/main.js"></script>
 </body>
 </html>

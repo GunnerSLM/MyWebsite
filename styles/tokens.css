@@ -55,4 +55,9 @@
   --about-safe-right: 40%;
   --about-mobile-cut: clamp(2rem, 8vw, 3.5rem);
   --touch-target-min: 2.75rem;
+
+  /* Motion */
+  --duration-fast: 160ms;
+  --duration-entrance: 520ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
