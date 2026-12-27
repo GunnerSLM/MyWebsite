@@ -198,10 +198,33 @@ test("degrades gracefully without throwing when clipboard is unavailable or fail
   assert.equal(triggerNoApi.dataset.copied, undefined);
   assert.equal(statusNoApi.textContent, "");
 
+  const triggerPartialDoc = createFakeElement({
+    "data-contact-email": "gunner@example.com",
+    href: "mailto:gunner@example.com",
+  });
+  const statusPartialDoc = createFakeElement();
+
+  initCopyEmail({
+    trigger: triggerPartialDoc,
+    status: statusPartialDoc,
+    document: { execCommand: () => true },
+    navigator: {},
+    timers: { setTimeout: () => 1, clearTimeout: () => {} },
+  });
+
+  const eventPartialDoc = await triggerPartialDoc.dispatchClick();
+  assert.equal(
+    eventPartialDoc.defaultPrevented,
+    false,
+    "when document lacks body/createElement for execCommand fallback, native mailto link should not be blocked"
+  );
+
   const triggerFailing = createFakeElement({
     "data-contact-email": "gunner@example.com",
+    href: "mailto:gunner@example.com",
   });
   const statusFailing = createFakeElement();
+  const navigatedUrls = [];
 
   initCopyEmail({
     trigger: triggerFailing,
@@ -222,12 +245,79 @@ test("degrades gracefully without throwing when clipboard is unavailable or fail
         },
       },
     },
+    navigate(href) {
+      navigatedUrls.push(href);
+    },
     timers: { setTimeout: () => 1, clearTimeout: () => {} },
   });
 
   await assert.doesNotReject(() => triggerFailing.dispatchClick());
+  assert.deepEqual(
+    navigatedUrls,
+    ["mailto:gunner@example.com"],
+    "expected failed clipboard write to fall back to navigating to the mailto: href"
+  );
   assert.equal(triggerFailing.dataset.copied, undefined, "must not show Copied when copy fails");
   assert.equal(statusFailing.textContent, "", "must not announce Copied when copy fails");
+
+  const assignedUrls = [];
+  const triggerLocationFallback = createFakeElement({
+    "data-contact-email": "gunner@example.com",
+    href: "mailto:gunner@example.com",
+  });
+
+  initCopyEmail({
+    trigger: triggerLocationFallback,
+    status: createFakeElement(),
+    document: {},
+    navigator: {
+      clipboard: {
+        async writeText() {
+          throw new Error("Permission denied");
+        },
+      },
+    },
+    location: {
+      assign(href) {
+        assignedUrls.push(href);
+      },
+    },
+    timers: { setTimeout: () => 1, clearTimeout: () => {} },
+  });
+
+  await assert.doesNotReject(() => triggerLocationFallback.dispatchClick());
+  assert.deepEqual(
+    assignedUrls,
+    ["mailto:gunner@example.com"],
+    "expected default fallback navigation to call location.assign with mailto: href"
+  );
+
+  const triggerThrowingNav = createFakeElement({
+    "data-contact-email": "gunner@example.com",
+    href: "mailto:gunner@example.com",
+  });
+
+  initCopyEmail({
+    trigger: triggerThrowingNav,
+    status: createFakeElement(),
+    document: {},
+    navigator: {
+      clipboard: {
+        async writeText() {
+          throw new Error("Permission denied");
+        },
+      },
+    },
+    navigate() {
+      throw new Error("Navigation blocked");
+    },
+    timers: { setTimeout: () => 1, clearTimeout: () => {} },
+  });
+
+  await assert.doesNotReject(
+    () => triggerThrowingNav.dispatchClick(),
+    "fallback navigation failure must never throw uncaught errors"
+  );
 });
 
 test("repeated clicks clear the prior reset timer before scheduling a new one", async () => {

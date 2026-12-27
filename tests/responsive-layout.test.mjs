@@ -191,3 +191,64 @@ test("intermediate tablet and short desktop viewports adapt without clipping, po
     "expected short-viewport .zone-portrait to release dvh max-height cap and scale cleanly via width"
   );
 });
+
+test("desktop portrait frame shrinks width proportionally when max-height caps it, preserving 4:5 aspect ratio", async () => {
+  const [mainCss, tokensCss] = await Promise.all([
+    readFile(path.join(rootDir, "styles/main.css"), "utf8"),
+    readFile(path.join(rootDir, "styles/tokens.css"), "utf8"),
+  ]);
+
+  const portraitRule = extractRule(mainCss, ".zone-portrait");
+  assert.ok(portraitRule, "expected base .zone-portrait rule");
+  assert.match(
+    portraitRule,
+    /aspect-ratio\s*:\s*4\s*\/\s*5/,
+    "expected .zone-portrait to declare aspect-ratio: 4 / 5"
+  );
+  assert.match(
+    portraitRule,
+    /width\s*:\s*min\(\s*var\(--portrait-width\)\s*,\s*calc\(\s*var\(--portrait-max-height\)\s*\*\s*(?:0\.8|4\s*\/\s*5)\s*\)\s*\)/,
+    "expected .zone-portrait width to shrink proportionally with --portrait-max-height so 4:5 is never distorted on 1280x720, 1280x800, or 1440x900 viewports"
+  );
+
+  // Verify numeric 4:5 invariance for common desktop viewports against token values
+  const widthToken = tokensCss.match(/--portrait-width\s*:\s*clamp\(\s*(\d+)px\s*,\s*([\d.]+)vw\s*,\s*(\d+)px\s*\)/);
+  const maxHeightToken = tokensCss.match(/--portrait-max-height\s*:\s*([\d.]+)d?vh/);
+  assert.ok(widthToken, "expected --portrait-width clamp(px, vw, px) token");
+  assert.ok(maxHeightToken, "expected --portrait-max-height dvh token");
+
+  const [, minW, vwPct, maxW] = widthToken.map(Number);
+  const maxHeightPct = Number(maxHeightToken[1]);
+
+  for (const [vw, vh] of [
+    [1280, 720],
+    [1280, 800],
+    [1440, 900],
+  ]) {
+    const preferredWidth = Math.min(maxW, Math.max(minW, (vw * vwPct) / 100));
+    const maxHeightPx = (vh * maxHeightPct) / 100;
+    const computedWidth = Math.min(preferredWidth, maxHeightPx * 0.8);
+    const computedHeight = Math.min(computedWidth * 1.25, maxHeightPx);
+    const ratio = computedWidth / computedHeight;
+    assert.ok(
+      Math.abs(ratio - 0.8) < 1e-6,
+      `expected 4:5 (0.8) aspect ratio at ${vw}x${vh}, got ${ratio.toFixed(4)}`
+    );
+  }
+
+  // Tablet breakpoint should override --portrait-width rather than bypassing the proportional width formula
+  const mediaBlocks = extractMediaBlocks(mainCss);
+  const tabletBlock = mediaBlocks.find(({ query }) => {
+    const maxWMatch = query.match(/max-width\s*:\s*(\d+)px/i);
+    return maxWMatch && Number(maxWMatch[1]) >= 960 && Number(maxWMatch[1]) <= 1200;
+  });
+  assert.ok(tabletBlock, "expected intermediate tablet media query");
+  const tabletPortraitRule = extractRule(tabletBlock.body, ".zone-portrait");
+  if (tabletPortraitRule) {
+    assert.doesNotMatch(
+      tabletPortraitRule,
+      /(?:^|[;\s])width\s*:/,
+      "tablet .zone-portrait should override --portrait-width rather than width so height-capped 4:5 ratio stays intact"
+    );
+  }
+});

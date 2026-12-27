@@ -14,7 +14,6 @@
   --color-contact-bg: #111318;
   --color-contact-text: #F7F5F0;
   --color-contact-hover: #D4B48C;
-  --color-contact-divider: rgba(247, 245, 240, 0.24);
 
   --color-frame-accent: #C9A982;
   --color-portrait-bg: #E8E0D2;
@@ -39,6 +38,7 @@
   --tracking-link: 0.015em;
 
   /* Spacing */
+  --space-2xs: 0.25rem;
   --space-xs: 0.5rem;
   --space-sm: 1rem;
   --space-md: 1.5rem;
@@ -46,13 +46,24 @@
   --space-xl: 4rem;
   --space-2xl: 5.5rem;
 
+  --gutter-inline: clamp(2rem, 5.5vw, var(--space-2xl));
+  --hero-pad-top: clamp(var(--space-lg), 6.5vh, var(--space-2xl));
+  --about-pad-top: clamp(var(--space-lg), 5.5vh, 4.25rem);
+  --about-pad-bottom: clamp(2.25rem, 5vh, 3.75rem);
+  --contact-pad-end: clamp(var(--space-md), 3vw, var(--space-lg));
+
   /* Geometry */
   --frame-border-width: 4px;
   --portrait-width: clamp(230px, 27vw, 390px);
+  --portrait-width-tablet: clamp(200px, 26vw, 300px);
+  --portrait-width-short: clamp(160px, 20vw, 240px);
+  --portrait-width-mobile: min(68vw, 280px);
   --portrait-max-height: 46dvh;
   --contact-column-width: clamp(280px, 34vw, 460px);
+  --contact-column-width-tablet: clamp(240px, 32vw, 340px);
   --contact-wedge-slant: 2.5rem;
   --about-safe-right: 40%;
+  --about-safe-right-tablet: 32%;
   --about-mobile-cut: clamp(2rem, 8vw, 3.5rem);
   --touch-target-min: 2.75rem;
 

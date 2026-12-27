@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import http from "node:http";
+import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { crawlSiteAssets, startStaticServer } from "./helpers/static-server.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -72,7 +74,7 @@ test("GitHub Pages workflow enforces least-privilege permissions and a Pages con
   );
 });
 
-test("GitHub Pages workflow uses official Pages actions and uploads the static site root", async () => {
+test("GitHub Pages workflow uses official Pages actions and stages only static site files into _site", async () => {
   const workflow = await readFile(workflowPath, "utf8");
 
   assert.match(workflow, /^jobs:\s*$/m, "expected top-level jobs block");
@@ -108,113 +110,57 @@ test("GitHub Pages workflow uses official Pages actions and uploads the static s
     /uses:\s*actions\/upload-pages-artifact@v\d+\s*\n[ \t]+with:\s*\n[ \t]+path:\s*["']?([^\s"']+)["']?/m
   );
   assert.ok(uploadPathMatch, "expected upload-pages-artifact step to configure with.path");
+  assert.equal(
+    uploadPathMatch[1],
+    "_site",
+    "expected artifact upload path to be '_site' rather than the entire repo root"
+  );
 
-  const uploadDir = path.resolve(rootDir, uploadPathMatch[1]);
-  assert.equal(uploadDir, rootDir, "expected artifact upload path to resolve to static site root");
+  const uploadStepIdx = workflow.indexOf("actions/upload-pages-artifact@");
+  const beforeUpload = workflow.slice(0, uploadStepIdx);
+  for (const entry of ["index.html", "styles", "scripts", "assets"]) {
+    assert.match(
+      beforeUpload,
+      new RegExp(`\\b${entry.replace(".", "\\.")}\\b`),
+      `expected staging step before upload to copy ${entry} into _site`
+    );
+  }
+  assert.doesNotMatch(
+    beforeUpload,
+    /\b(?:tests|README\.md)\b/,
+    "staging step must not copy non-site repo files like tests/ or README.md"
+  );
 });
 
-test("uploaded artifact resolves all site assets and styles under the /website/ repository subpath", async () => {
+test("staged _site artifact serves all site assets under /website/ and excludes non-site repo files", async () => {
   const workflow = await readFile(workflowPath, "utf8");
   const uploadPathMatch = workflow.match(
     /uses:\s*actions\/upload-pages-artifact@v\d+\s*\n[ \t]+with:\s*\n[ \t]+path:\s*["']?([^\s"']+)["']?/m
   );
   assert.ok(uploadPathMatch, "expected upload-pages-artifact path");
+  assert.equal(uploadPathMatch[1], "_site", "expected upload-pages-artifact path to be _site");
 
-  const artifactRoot = path.resolve(rootDir, uploadPathMatch[1]);
+  const stagedDir = await mkdtemp(path.join(os.tmpdir(), "website-pages-site-"));
   const subpath = "/website/";
-  const mimeTypes = {
-    ".html": "text/html; charset=utf-8",
-    ".css": "text/css; charset=utf-8",
-    ".js": "text/javascript; charset=utf-8",
-    ".svg": "image/svg+xml",
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".webp": "image/webp",
-  };
-
-  const server = http.createServer(async (req, res) => {
-    const pathname = new URL(req.url, "http://127.0.0.1").pathname;
-    if (!pathname.startsWith(subpath)) {
-      res.writeHead(404);
-      res.end("Not found");
-      return;
-    }
-
-    const relPath = pathname.slice(subpath.length) || "index.html";
-    const filePath = path.resolve(artifactRoot, relPath);
-    if (!filePath.startsWith(artifactRoot)) {
-      res.writeHead(403);
-      res.end("Forbidden");
-      return;
-    }
-
-    try {
-      const data = await readFile(filePath);
-      const ext = path.extname(filePath);
-      res.writeHead(200, { "Content-Type": mimeTypes[ext] || "application/octet-stream" });
-      res.end(data);
-    } catch {
-      res.writeHead(404);
-      res.end("Not found");
-    }
-  });
-
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address();
-  const siteBaseUrl = `http://127.0.0.1:${port}${subpath}`;
 
   try {
-    const indexRes = await fetch(siteBaseUrl);
-    assert.equal(indexRes.status, 200, `expected HTTP 200 for ${siteBaseUrl}`);
-    const html = await indexRes.text();
+    for (const entry of ["index.html", "styles", "scripts", "assets"]) {
+      await cp(path.join(rootDir, entry), path.join(stagedDir, entry), { recursive: true });
+    }
 
-    const localRefs = [...html.matchAll(/\b(?:href|src)="([^"]+)"/gi)]
-      .map((m) => m[1])
-      .filter((ref) => !/^(?:https?:|mailto:|data:|#)/i.test(ref));
+    const server = await startStaticServer({ rootDir: stagedDir, basePrefix: subpath });
+    try {
+      const { localRefs } = await crawlSiteAssets(server.baseUrl, { basePrefix: subpath });
+      assert.ok(localRefs.length >= 4, "expected favicon, stylesheets, script, and portrait image references");
 
-    assert.ok(localRefs.length >= 4, "expected favicon, stylesheets, and portrait image references");
-
-    for (const ref of localRefs) {
-      assert.ok(
-        !ref.startsWith("/"),
-        `asset reference "${ref}" must be relative to work under ${subpath}`
-      );
-      const assetUrl = new URL(ref, siteBaseUrl);
-      assert.ok(
-        assetUrl.pathname.startsWith(subpath),
-        `expected ${ref} to resolve within ${subpath}, got ${assetUrl.pathname}`
-      );
-
-      const assetRes = await fetch(assetUrl);
-      assert.equal(assetRes.status, 200, `expected HTTP 200 for ${assetUrl.href}`);
-      const body = await assetRes.text();
-      assert.ok(body.trim().length > 0, `expected non-empty body for ${assetUrl.href}`);
-
-      if (ref.endsWith(".css")) {
-        const cssUrls = [...body.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/gi)]
-          .map((m) => m[1].trim())
-          .filter((u) => !/^(?:https?:|data:|#)/i.test(u));
-
-        for (const cssRef of cssUrls) {
-          assert.ok(
-            !cssRef.startsWith("/"),
-            `CSS url(${cssRef}) in ${ref} must be relative to work under ${subpath}`
-          );
-          const resolvedCssAsset = new URL(cssRef, assetUrl);
-          assert.ok(
-            resolvedCssAsset.pathname.startsWith(subpath),
-            `expected CSS url(${cssRef}) to resolve within ${subpath}`
-          );
-          const cssAssetRes = await fetch(resolvedCssAsset);
-          assert.equal(
-            cssAssetRes.status,
-            200,
-            `expected HTTP 200 for CSS asset ${resolvedCssAsset.href}`
-          );
-        }
+      for (const excluded of ["README.md", "tests/landing-page.test.mjs"]) {
+        const res = await fetch(new URL(excluded, server.baseUrl));
+        assert.equal(res.status, 404, `expected non-site file ${excluded} to be excluded (HTTP 404)`);
       }
+    } finally {
+      await server.close();
     }
   } finally {
-    await new Promise((resolve) => server.close(resolve));
+    await rm(stagedDir, { recursive: true, force: true });
   }
 });

@@ -1,8 +1,41 @@
 const DEFAULT_RESET_DELAY_MS = 2000;
 
-export async function copyToClipboard(text, env = {}) {
+function getClipboardCapabilities(env = {}) {
   const nav = env.navigator ?? (typeof navigator !== "undefined" ? navigator : undefined);
-  if (nav?.clipboard && typeof nav.clipboard.writeText === "function") {
+  const doc = env.document ?? (typeof document !== "undefined" ? document : undefined);
+  const canUseAsyncClipboard = Boolean(
+    nav?.clipboard && typeof nav.clipboard.writeText === "function"
+  );
+  const canUseExecCommand = Boolean(
+    doc?.body &&
+      typeof doc.createElement === "function" &&
+      typeof doc.execCommand === "function"
+  );
+
+  return {
+    nav,
+    doc,
+    canUseAsyncClipboard,
+    canUseExecCommand,
+    canCopy: canUseAsyncClipboard || canUseExecCommand,
+  };
+}
+
+function defaultNavigate(href, loc) {
+  if (!href || !loc) {
+    return;
+  }
+  if (typeof loc.assign === "function") {
+    loc.assign(href);
+  } else {
+    loc.href = href;
+  }
+}
+
+export async function copyToClipboard(text, env = {}) {
+  const { nav, doc, canUseAsyncClipboard, canUseExecCommand } = getClipboardCapabilities(env);
+
+  if (canUseAsyncClipboard) {
     try {
       await nav.clipboard.writeText(text);
       return true;
@@ -11,8 +44,7 @@ export async function copyToClipboard(text, env = {}) {
     }
   }
 
-  const doc = env.document ?? (typeof document !== "undefined" ? document : undefined);
-  if (doc?.body && typeof doc.createElement === "function" && typeof doc.execCommand === "function") {
+  if (canUseExecCommand) {
     const textarea = doc.createElement("textarea");
     textarea.value = text;
     textarea.setAttribute("readonly", "");
@@ -42,6 +74,8 @@ export function initCopyEmail(options = {}) {
 
   const status = options.status ?? doc?.querySelector("[data-copy-status]") ?? null;
   const nav = options.navigator ?? (typeof navigator !== "undefined" ? navigator : undefined);
+  const loc = options.location ?? (typeof location !== "undefined" ? location : undefined);
+  const navigate = options.navigate ?? ((href) => defaultNavigate(href, loc));
   const timers = options.timers ?? globalThis;
   const resetDelayMs = options.resetDelayMs ?? DEFAULT_RESET_DELAY_MS;
 
@@ -68,10 +102,7 @@ export function initCopyEmail(options = {}) {
       return;
     }
 
-    const canCopy =
-      Boolean(nav?.clipboard && typeof nav.clipboard.writeText === "function") ||
-      Boolean(doc && typeof doc.execCommand === "function");
-
+    const { canCopy } = getClipboardCapabilities({ navigator: nav, document: doc });
     if (!canCopy) {
       return;
     }
@@ -80,6 +111,12 @@ export function initCopyEmail(options = {}) {
 
     const copied = await copyToClipboard(email, { navigator: nav, document: doc });
     if (!copied) {
+      const href = trigger.getAttribute("href") || `mailto:${email}`;
+      try {
+        navigate(href);
+      } catch {
+        // Ignore fallback navigation errors in restricted environments
+      }
       return;
     }
 

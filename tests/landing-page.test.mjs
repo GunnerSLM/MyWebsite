@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { crawlSiteAssets, startStaticServer } from "./helpers/static-server.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -98,6 +99,17 @@ test("shared editorial design tokens define palette, typography, spacing, and lo
 
   assert.match(tokensCss, /--font-display:[^;]*Instrument Serif[^;]*serif/i);
   assert.match(tokensCss, /--font-sans:[^;]*Plus Jakarta Sans[^;]*sans-serif/i);
+
+  const mainCss = await readFile(path.join(rootDir, "styles/main.css"), "utf8");
+  const combinedCss = `${tokensCss}\n${mainCss}`;
+  const declaredTokens = [...tokensCss.matchAll(/(--[a-z0-9-]+)\s*:/gi)].map((m) => m[1]);
+  assert.ok(declaredTokens.length > 0, "expected custom properties declared in styles/tokens.css");
+  for (const token of declaredTokens) {
+    assert.ok(
+      combinedCss.includes(`var(${token})`),
+      `expected declared token ${token} in styles/tokens.css to be referenced (avoid unused speculative tokens)`
+    );
+  }
 });
 
 test("desktop layout styles all four geometric zones in a 100dvh composition using tokens", async () => {
@@ -120,6 +132,11 @@ test("desktop layout styles all four geometric zones in a 100dvh composition usi
     /#[0-9a-f]{3,8}\b/i,
     "styles/main.css should reference shared color tokens instead of hardcoded hex values"
   );
+  assert.doesNotMatch(
+    mainCss,
+    /\bclamp\s*\(/i,
+    "styles/main.css should define fluid clamp() spacing and sizing in styles/tokens.css"
+  );
 
   for (const selector of [".zone-hero", ".zone-portrait", ".zone-about", ".zone-contact"]) {
     assert.ok(mainCss.includes(selector), `expected layout rule for ${selector}`);
@@ -140,68 +157,16 @@ test("desktop layout styles all four geometric zones in a 100dvh composition usi
 });
 
 test("all relative assets load with HTTP 200 at root and under a repository subpath", async () => {
-  const mimeTypes = {
-    ".html": "text/html; charset=utf-8",
-    ".css": "text/css; charset=utf-8",
-    ".svg": "image/svg+xml",
-  };
-
-  async function createStaticServer(basePrefix) {
-    const server = http.createServer(async (req, res) => {
-      const urlPath = new URL(req.url, "http://127.0.0.1").pathname;
-      if (!urlPath.startsWith(basePrefix)) {
-        res.writeHead(404);
-        res.end("Not found");
-        return;
-      }
-
-      const relPath = urlPath.slice(basePrefix.length) || "index.html";
-      const filePath = path.resolve(rootDir, relPath);
-      if (!filePath.startsWith(rootDir)) {
-        res.writeHead(403);
-        res.end("Forbidden");
-        return;
-      }
-
-      try {
-        const data = await readFile(filePath);
-        const ext = path.extname(filePath);
-        res.writeHead(200, { "Content-Type": mimeTypes[ext] || "application/octet-stream" });
-        res.end(data);
-      } catch {
-        res.writeHead(404);
-        res.end("Not found");
-      }
-    });
-
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address();
-    return { server, baseUrl: `http://127.0.0.1:${port}${basePrefix}` };
-  }
-
   for (const prefix of ["/", "/website/"]) {
-    const { server, baseUrl } = await createStaticServer(prefix);
+    const server = await startStaticServer({ rootDir, basePrefix: prefix });
     try {
-      const pageRes = await fetch(`${baseUrl}index.html`);
-      assert.equal(pageRes.status, 200, `expected 200 for ${baseUrl}index.html`);
-      const html = await pageRes.text();
-
-      const assetRefs = [...html.matchAll(/\b(?:href|src)="([^"]+)"/gi)]
-        .map((m) => m[1])
-        .filter((ref) => !/^(?:https?:|mailto:|#)/i.test(ref));
-
-      assert.ok(assetRefs.length >= 3, "expected stylesheets and portrait SVG asset references");
-
-      for (const ref of assetRefs) {
-        assert.ok(!ref.startsWith("/"), `asset path "${ref}" must be relative, not root-absolute`);
-        const resolvedUrl = new URL(ref, `${baseUrl}index.html`);
-        const assetRes = await fetch(resolvedUrl);
-        assert.equal(assetRes.status, 200, `expected 200 for ${resolvedUrl.href}`);
-        const body = await assetRes.text();
-        assert.ok(body.trim().length > 0, `expected non-empty response for ${resolvedUrl.href}`);
-      }
+      const { localRefs } = await crawlSiteAssets(server.baseUrl, {
+        entry: "index.html",
+        basePrefix: prefix,
+      });
+      assert.ok(localRefs.length >= 3, "expected stylesheets and portrait SVG asset references");
     } finally {
-      await new Promise((resolve) => server.close(resolve));
+      await server.close();
     }
   }
 });
