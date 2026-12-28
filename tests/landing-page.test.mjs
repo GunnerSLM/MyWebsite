@@ -157,7 +157,7 @@ test("desktop layout styles all four geometric zones in a 100dvh composition usi
 });
 
 test("all relative assets load with HTTP 200 at root and under a repository subpath", async () => {
-  for (const prefix of ["/", "/website/"]) {
+  for (const prefix of ["/", "/MyWebsite/"]) {
     const server = await startStaticServer({ rootDir, basePrefix: prefix });
     try {
       const { localRefs } = await crawlSiteAssets(server.baseUrl, {

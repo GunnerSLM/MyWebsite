@@ -132,7 +132,7 @@ test("GitHub Pages workflow uses official Pages actions and stages only static s
   );
 });
 
-test("staged _site artifact serves all site assets under /website/ and excludes non-site repo files", async () => {
+test("staged _site artifact serves all site assets under /MyWebsite/ and excludes non-site repo files", async () => {
   const workflow = await readFile(workflowPath, "utf8");
   const uploadPathMatch = workflow.match(
     /uses:\s*actions\/upload-pages-artifact@v\d+\s*\n[ \t]+with:\s*\n[ \t]+path:\s*["']?([^\s"']+)["']?/m
@@ -141,7 +141,7 @@ test("staged _site artifact serves all site assets under /website/ and excludes 
   assert.equal(uploadPathMatch[1], "_site", "expected upload-pages-artifact path to be _site");
 
   const stagedDir = await mkdtemp(path.join(os.tmpdir(), "website-pages-site-"));
-  const subpath = "/website/";
+  const subpath = "/MyWebsite/";
 
   try {
     for (const entry of ["index.html", "styles", "scripts", "assets"]) {
