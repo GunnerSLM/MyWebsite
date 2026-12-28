@@ -64,6 +64,22 @@ test("mobile breakpoint stacks sections vertically with angled About top edge an
     "expected .poster to stack into a single vertical column on mobile"
   );
 
+  const projectsRule = extractRule(mobileBlock.body, ".zone-projects");
+  assert.ok(projectsRule, "expected .zone-projects rule inside mobile media query");
+  assert.match(
+    projectsRule,
+    /width\s*:\s*100%/,
+    "expected .zone-projects to span full width on mobile"
+  );
+
+  const projectsListRule = extractRule(mobileBlock.body, ".projects-list");
+  assert.ok(projectsListRule, "expected .projects-list rule inside mobile media query");
+  assert.match(
+    projectsListRule,
+    /grid-template-columns\s*:\s*(?:minmax\(0,\s*1fr\)|1fr)|flex-direction\s*:\s*column/,
+    "expected .projects-list to stack Featured Projects into a single column (one Project per row) on mobile"
+  );
+
   const aboutRule = extractRule(mobileBlock.body, ".zone-about");
   assert.ok(aboutRule, "expected .zone-about rule inside mobile media query");
   assert.match(
@@ -127,6 +143,20 @@ test("contact links meet touch-target height and text prevents horizontal overfl
     "expected .contact-link to wrap safely on narrow or zoomed viewports"
   );
 
+  // Project links must also meet touch-target height and prevent horizontal overflow
+  const projectLinkRule = extractRule(mainCss, ".project-link");
+  assert.ok(projectLinkRule, "expected .project-link rule");
+  assert.match(
+    projectLinkRule,
+    /min-height\s*:\s*(?:44px|2\.75rem|var\(--touch-target-min\))/,
+    "expected .project-link to enforce at least a 44px / 2.75rem touch target height"
+  );
+  assert.match(
+    projectLinkRule,
+    /max-width\s*:\s*100%/,
+    "expected .project-link to constrain max-width to 100% to prevent horizontal overflow"
+  );
+
   // Display font minimum in clamp() should scale down cleanly for narrow/zoomed screens
   const displayToken = tokensCss.match(/--text-display\s*:\s*clamp\(\s*([\d.]+)rem/);
   assert.ok(displayToken, "expected --text-display clamp() token in rem");
@@ -176,6 +206,33 @@ test("intermediate tablet and short desktop viewports adapt without clipping, po
     "expected tablet media query to adapt .poster or .zone-about spacing/geometry"
   );
 
+  const tabletProjectsRule = extractRule(tabletBlock.body, ".zone-projects");
+  assert.ok(
+    tabletProjectsRule,
+    "expected tablet media query to tighten .zone-projects spacing above the diagonal About wedge"
+  );
+  assert.match(
+    tabletProjectsRule,
+    /padding(?:-[a-z]+)?\s*:/,
+    "expected tablet .zone-projects rule to tighten padding for narrow desktop / tablet widths"
+  );
+
+  const tabletProjectsListRule = extractRule(tabletBlock.body, ".projects-list");
+  assert.ok(
+    tabletProjectsListRule,
+    "expected tablet media query to tighten .projects-list gap while preserving three columns"
+  );
+  assert.match(
+    tabletProjectsListRule,
+    /gap\s*:/,
+    "expected tablet .projects-list rule to tighten column gap"
+  );
+  assert.doesNotMatch(
+    tabletProjectsListRule,
+    /grid-template-columns\s*:\s*(?:minmax\(0,\s*1fr\)|1fr)|flex-direction\s*:\s*column/,
+    "tablet .projects-list must remain a three-column horizontal row rather than collapsing to one column"
+  );
+
   // Short desktop viewport media query (max-height)
   const shortViewportBlock = mediaBlocks.find(({ query }) =>
     /max-height\s*:\s*\d+px/i.test(query)
@@ -194,6 +251,17 @@ test("intermediate tablet and short desktop viewports adapt without clipping, po
     shortPortraitRule,
     /max-height\s*:\s*none/,
     "expected short-viewport .zone-portrait to release dvh max-height cap and scale cleanly via width"
+  );
+
+  const shortProjectsRule = extractRule(shortViewportBlock.body, ".zone-projects");
+  assert.ok(
+    shortProjectsRule,
+    "expected short-viewport media query to tighten .zone-projects spacing so all five zones scroll cleanly without overlap"
+  );
+  assert.match(
+    shortProjectsRule,
+    /padding(?:-block)?\s*:/,
+    "expected short-viewport .zone-projects to tighten vertical padding"
   );
 });
 

@@ -57,8 +57,11 @@
   --nameplate-pad-inline: clamp(var(--space-md), 3.5vw, var(--space-xl));
   --projects-pad-block: clamp(var(--space-sm), 2.2vh, 1.75rem);
   --projects-gap: clamp(0.75rem, 1.4vw, 1.25rem);
+  --projects-gap-tablet: 0.65rem;
   --project-pad-inline: clamp(0.85rem, 1.2vw, 1.125rem);
+  --project-pad-inline-tablet: 0.7rem;
   --project-pad-block: clamp(0.7rem, 1.1vh, 0.95rem);
+  --project-pad-block-tablet: 0.6rem;
   --about-pad-top: clamp(var(--space-lg), 5.5vh, 4.25rem);
   --about-pad-bottom: clamp(2.25rem, 5vh, 3.75rem);
   --contact-pad-end: clamp(var(--space-md), 3vw, var(--space-lg));
