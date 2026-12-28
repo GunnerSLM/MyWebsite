@@ -4,41 +4,10 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { extractMediaBlocks, extractRule } from "./helpers/css-rules.mjs";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
-
-/**
- * Extracts all top-level @media blocks as { query, body } pairs,
- * handling nested braces cleanly.
- */
-function extractMediaBlocks(css) {
-  const blocks = [];
-  const mediaRe = /@media\s*([^{]+)\{/g;
-  let match;
-  while ((match = mediaRe.exec(css)) !== null) {
-    const query = match[1].trim();
-    const startIdx = match.index + match[0].length;
-    let depth = 1;
-    let i = startIdx;
-    while (i < css.length && depth > 0) {
-      if (css[i] === "{") depth++;
-      else if (css[i] === "}") depth--;
-      i++;
-    }
-    blocks.push({ query, body: css.slice(startIdx, i - 1) });
-  }
-  return blocks;
-}
-
-/**
- * Finds the first rule block matching a CSS selector inside a CSS fragment.
- */
-function extractRule(css, selector) {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`${escaped}\\s*\\{([^}]*)\\}`);
-  const match = css.match(re);
-  return match ? match[1] : null;
-}
 
 test("mobile breakpoint stacks sections vertically with angled About top edge and full-width Contact bar", async () => {
   const mainCss = await readFile(path.join(rootDir, "styles/main.css"), "utf8");
@@ -62,6 +31,22 @@ test("mobile breakpoint stacks sections vertically with angled About top edge an
     posterRule,
     /flex-direction\s*:\s*column|grid-template-columns\s*:\s*(?:minmax\(0,\s*1fr\)|1fr)/,
     "expected .poster to stack into a single vertical column on mobile"
+  );
+
+  const projectsRule = extractRule(mobileBlock.body, ".zone-projects");
+  assert.ok(projectsRule, "expected .zone-projects rule inside mobile media query");
+  assert.match(
+    projectsRule,
+    /width\s*:\s*100%/,
+    "expected .zone-projects to span full width on mobile"
+  );
+
+  const projectsListRule = extractRule(mobileBlock.body, ".projects-list");
+  assert.ok(projectsListRule, "expected .projects-list rule inside mobile media query");
+  assert.match(
+    projectsListRule,
+    /grid-template-columns\s*:\s*(?:minmax\(0,\s*1fr\)|1fr)|flex-direction\s*:\s*column/,
+    "expected .projects-list to stack Featured Projects into a single column (one Project per row) on mobile"
   );
 
   const aboutRule = extractRule(mobileBlock.body, ".zone-about");
@@ -98,14 +83,19 @@ test("contact links meet touch-target height and text prevents horizontal overfl
     readFile(path.join(rootDir, "styles/tokens.css"), "utf8"),
   ]);
 
-  // DOM reading order matches mobile vertical stack: hero -> portrait -> about -> contact
-  const heroIdx = html.indexOf("zone-hero");
+  // DOM reading order matches five-zone stack: nameplate -> portrait -> featured projects -> about -> contact
+  const nameplateIdx = html.indexOf("zone-nameplate");
   const portraitIdx = html.indexOf("zone-portrait");
+  const projectsIdx = html.indexOf("zone-projects");
   const aboutIdx = html.indexOf("zone-about");
   const contactIdx = html.indexOf("zone-contact");
   assert.ok(
-    heroIdx > -1 && heroIdx < portraitIdx && portraitIdx < aboutIdx && aboutIdx < contactIdx,
-    "expected DOM reading order: hero -> portrait -> about -> contact"
+    nameplateIdx > -1 &&
+      nameplateIdx < portraitIdx &&
+      portraitIdx < projectsIdx &&
+      projectsIdx < aboutIdx &&
+      aboutIdx < contactIdx,
+    "expected DOM reading order: nameplate -> portrait -> featured projects -> about -> contact"
   );
 
   // Contact links must be comfortably tappable (44px / 2.75rem minimum hit target)
@@ -120,6 +110,20 @@ test("contact links meet touch-target height and text prevents horizontal overfl
     contactLinkRule,
     /overflow-wrap\s*:\s*(?:anywhere|break-word)/,
     "expected .contact-link to wrap safely on narrow or zoomed viewports"
+  );
+
+  // Project links must also meet touch-target height and prevent horizontal overflow
+  const projectLinkRule = extractRule(mainCss, ".project-link");
+  assert.ok(projectLinkRule, "expected .project-link rule");
+  assert.match(
+    projectLinkRule,
+    /min-height\s*:\s*(?:44px|2\.75rem|var\(--touch-target-min\))/,
+    "expected .project-link to enforce at least a 44px / 2.75rem touch target height"
+  );
+  assert.match(
+    projectLinkRule,
+    /max-width\s*:\s*100%/,
+    "expected .project-link to constrain max-width to 100% to prevent horizontal overflow"
   );
 
   // Display font minimum in clamp() should scale down cleanly for narrow/zoomed screens
@@ -171,6 +175,33 @@ test("intermediate tablet and short desktop viewports adapt without clipping, po
     "expected tablet media query to adapt .poster or .zone-about spacing/geometry"
   );
 
+  const tabletProjectsRule = extractRule(tabletBlock.body, ".zone-projects");
+  assert.ok(
+    tabletProjectsRule,
+    "expected tablet media query to tighten .zone-projects spacing above the diagonal About wedge"
+  );
+  assert.match(
+    tabletProjectsRule,
+    /padding(?:-[a-z]+)?\s*:/,
+    "expected tablet .zone-projects rule to tighten padding for narrow desktop / tablet widths"
+  );
+
+  const tabletProjectsListRule = extractRule(tabletBlock.body, ".projects-list");
+  assert.ok(
+    tabletProjectsListRule,
+    "expected tablet media query to tighten .projects-list gap while preserving three columns"
+  );
+  assert.match(
+    tabletProjectsListRule,
+    /gap\s*:/,
+    "expected tablet .projects-list rule to tighten column gap"
+  );
+  assert.doesNotMatch(
+    tabletProjectsListRule,
+    /grid-template-columns\s*:\s*(?:minmax\(0,\s*1fr\)|1fr)|flex-direction\s*:\s*column/,
+    "tablet .projects-list must remain a three-column horizontal row rather than collapsing to one column"
+  );
+
   // Short desktop viewport media query (max-height)
   const shortViewportBlock = mediaBlocks.find(({ query }) =>
     /max-height\s*:\s*\d+px/i.test(query)
@@ -189,6 +220,17 @@ test("intermediate tablet and short desktop viewports adapt without clipping, po
     shortPortraitRule,
     /max-height\s*:\s*none/,
     "expected short-viewport .zone-portrait to release dvh max-height cap and scale cleanly via width"
+  );
+
+  const shortProjectsRule = extractRule(shortViewportBlock.body, ".zone-projects");
+  assert.ok(
+    shortProjectsRule,
+    "expected short-viewport media query to tighten .zone-projects spacing so all five zones scroll cleanly without overlap"
+  );
+  assert.match(
+    shortProjectsRule,
+    /padding(?:-block)?\s*:/,
+    "expected short-viewport .zone-projects to tighten vertical padding"
   );
 });
 
