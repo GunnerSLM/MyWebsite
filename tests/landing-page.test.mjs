@@ -20,6 +20,23 @@ test("index.html defines semantic landmarks, heading hierarchy, and editorial fo
   assert.match(html, /<h1\b[^>]*>\s*Gunner\s*<\/h1>/i, "expected <h1> displaying Gunner");
   assert.match(html, /<h2\b[^>]*>\s*About\s*<\/h2>/i, "expected <h2> displaying About");
 
+  const nameplateMatch = html.match(/<section\b[^>]*class="[^"]*\bzone-nameplate\b[^"]*"[^>]*>([\s\S]*?)<\/section>/i);
+  assert.ok(nameplateMatch, "expected framed Nameplate section (.zone-nameplate)");
+  assert.doesNotMatch(html, /\bzone-hero\b/, "legacy .zone-hero should be replaced by .zone-nameplate");
+  assert.match(nameplateMatch[1], /<h1\b[^>]*>\s*Gunner\s*<\/h1>/i, "expected Nameplate to contain primary <h1>");
+  const roleMatch = nameplateMatch[1].match(/<p\b[^>]*class="[^"]*\bnameplate-role\b[^"]*"[^>]*>([\s\S]*?)<\/p>/i);
+  assert.ok(roleMatch, "expected Nameplate to display a concise role subtitle (.nameplate-role)");
+  const roleText = roleMatch[1].trim();
+  assert.ok(roleText.length > 0 && roleText.split(/\s+/).length <= 5, `expected concise role subtitle, got "${roleText}"`);
+
+  const aboutMatch = html.match(/<section\b[^>]*class="[^"]*\bzone-about\b[^"]*"[^>]*>([\s\S]*?)<\/section>/i);
+  assert.ok(aboutMatch, "expected About section (.zone-about)");
+  assert.match(
+    aboutMatch[1],
+    /crafting calm, durable interfaces/i,
+    "expected longer introductory copy to live in About rather than Nameplate"
+  );
+
   assert.match(html, /fonts\.googleapis\.com/i, "expected Google Fonts stylesheet");
   assert.match(html, /Instrument\+Serif/, "expected Instrument Serif font");
   assert.match(html, /Plus\+Jakarta\+Sans/, "expected Plus Jakarta Sans font");
@@ -138,9 +155,27 @@ test("desktop layout styles all four geometric zones in a 100dvh composition usi
     "styles/main.css should define fluid clamp() spacing and sizing in styles/tokens.css"
   );
 
-  for (const selector of [".zone-hero", ".zone-portrait", ".zone-about", ".zone-contact"]) {
+  for (const selector of [".zone-nameplate", ".zone-portrait", ".zone-about", ".zone-contact"]) {
     assert.ok(mainCss.includes(selector), `expected layout rule for ${selector}`);
   }
+  assert.doesNotMatch(mainCss, /\.zone-hero\b/, "legacy .zone-hero rules should be replaced by .zone-nameplate");
+
+  const nameplateBlock = mainCss.match(/\.zone-nameplate\s*\{[\s\S]*?\}/);
+  assert.ok(nameplateBlock, "expected .zone-nameplate rule block");
+  assert.match(nameplateBlock[0], /justify-self\s*:\s*start\b/, "Nameplate must sit flush to the left edge");
+  assert.match(nameplateBlock[0], /align-self\s*:\s*start\b/, "Nameplate must sit flush to the top edge");
+  assert.match(nameplateBlock[0], /border-top\s*:\s*0\b/, "Nameplate frame must have no top border");
+  assert.match(nameplateBlock[0], /border-left\s*:\s*0\b/, "Nameplate frame must have no left border");
+  assert.match(
+    nameplateBlock[0],
+    /border-right\s*:[^;]*var\(--color-ink\)/,
+    "Nameplate frame must have right border in primary ink color"
+  );
+  assert.match(
+    nameplateBlock[0],
+    /border-bottom\s*:[^;]*var\(--color-ink\)/,
+    "Nameplate frame must have bottom border in primary ink color"
+  );
 
   const portraitBlock = mainCss.match(/\.zone-portrait\s*\{[\s\S]*?\}/);
   assert.ok(portraitBlock, "expected .zone-portrait rule block");

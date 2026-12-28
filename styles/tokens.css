@@ -23,8 +23,8 @@
   --font-display: "Instrument Serif", Georgia, "Times New Roman", serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 
-  --text-display: clamp(3.25rem, 8.2vw, 7.25rem);
-  --text-tagline: clamp(1.0625rem, 1.35vw, 1.25rem);
+  --text-display: clamp(2.75rem, 5.5vw, 4.75rem);
+  --text-role: clamp(0.95rem, 1.15vw, 1.125rem);
   --text-heading: clamp(1.75rem, 2.5vw, 2.35rem);
   --text-body: clamp(0.95rem, 1.05vw, 1.0625rem);
   --text-link: clamp(0.9rem, 1vw, 0.975rem);
@@ -47,7 +47,8 @@
   --space-2xl: 5.5rem;
 
   --gutter-inline: clamp(2rem, 5.5vw, var(--space-2xl));
-  --hero-pad-top: clamp(var(--space-lg), 6.5vh, var(--space-2xl));
+  --nameplate-pad-block: clamp(var(--space-md), 3.2vh, var(--space-lg));
+  --nameplate-pad-inline: clamp(var(--space-md), 3.5vw, var(--space-xl));
   --about-pad-top: clamp(var(--space-lg), 5.5vh, 4.25rem);
   --about-pad-bottom: clamp(2.25rem, 5vh, 3.75rem);
   --contact-pad-end: clamp(var(--space-md), 3vw, var(--space-lg));
