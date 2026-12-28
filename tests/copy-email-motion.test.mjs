@@ -405,6 +405,44 @@ test("contact controls define focus-visible, hover, and Copied state feedback st
   );
 });
 
+test("Featured Projects define hover/focus lift, soft shadow, and warm-gold accent highlight", async () => {
+  const mainCss = await readFile(path.join(rootDir, "styles/main.css"), "utf8");
+
+  const projectHoverFocusMatch = mainCss.match(
+    /\.project-link:hover,\s*\.project-link:focus-visible\s*\{([\s\S]*?)\}/
+  );
+  assert.ok(
+    projectHoverFocusMatch,
+    "expected shared hover and focus-visible interaction rule on .project-link"
+  );
+  assert.match(
+    projectHoverFocusMatch[1],
+    /transform\s*:\s*translateY\(/,
+    "expected subtle upward lift on Project hover/focus"
+  );
+  assert.match(
+    projectHoverFocusMatch[1],
+    /box-shadow\s*:\s*var\(--shadow-project-hover\)/,
+    "expected soft shadow token on Project hover/focus"
+  );
+  assert.match(
+    projectHoverFocusMatch[1],
+    /border-color\s*:\s*var\(--color-frame-accent\)/,
+    "expected warm-gold border accent highlight on Project hover/focus"
+  );
+
+  assert.match(
+    mainCss,
+    /\.project-link:focus-visible\s*\{[\s\S]*?outline\s*:\s*[^;]*var\(--color-focus-ring\)/,
+    "expected high-contrast focus-visible outline on .project-link using --color-focus-ring"
+  );
+  assert.match(
+    mainCss,
+    /\.project-link:hover\s+\.project-title[\s\S]*?\.project-link:focus-visible\s+\.project-external-cue\s*\{[\s\S]*?color\s*:\s*var\(--color-frame-accent\)/,
+    "expected warm-gold accent highlight on Project title and external-link indicator on hover/focus"
+  );
+});
+
 test("styles define gentle entrance animations and suppress all motion under prefers-reduced-motion: reduce", async () => {
   const tokensCss = await readFile(path.join(rootDir, "styles/tokens.css"), "utf8");
   const mainCss = await readFile(path.join(rootDir, "styles/main.css"), "utf8");
@@ -414,7 +452,13 @@ test("styles define gentle entrance animations and suppress all motion under pre
   assert.match(tokensCss, /--ease-out\s*:/, "expected --ease-out motion token");
 
   assert.match(mainCss, /@keyframes\s+[a-z0-9_-]+/i, "expected entrance keyframes in styles/main.css");
-  for (const zone of [".zone-nameplate", ".zone-portrait", ".zone-about", ".zone-contact"]) {
+  for (const zone of [
+    ".zone-nameplate",
+    ".zone-portrait",
+    ".zone-projects",
+    ".zone-about",
+    ".zone-contact",
+  ]) {
     const zoneRule = mainCss.match(new RegExp(`\\${zone}\\s*\\{[\\s\\S]*?\\}`));
     assert.ok(zoneRule, `expected rule for ${zone}`);
     assert.match(zoneRule[0], /animation\s*:/, `expected understated entrance animation on ${zone}`);
@@ -434,5 +478,10 @@ test("styles define gentle entrance animations and suppress all motion under pre
     reducedMotionBody,
     /transition\s*:\s*none\s*!important\s*;/,
     "expected reduced-motion block to disable transitions"
+  );
+  assert.match(
+    reducedMotionBody,
+    /\.project-link:hover[\s\S]*?\.project-link:focus-visible[\s\S]*?transform\s*:\s*none\s*;/,
+    "expected reduced-motion block to disable Project hover/focus lift transforms while retaining color and focus feedback"
   );
 });
