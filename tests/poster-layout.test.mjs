@@ -147,6 +147,41 @@ function rectsOverlap(a, b, tolerance = 0.5) {
   );
 }
 
+function parsePolygonVertices(clipPath, boxWidth, boxHeight) {
+  const match = clipPath.match(/^polygon\((.+)\)$/i);
+  assert.ok(match, `expected polygon() clip-path on About zone, got "${clipPath}"`);
+
+  const resolveCoord = (token, axisSize) => {
+    if (token.endsWith("%")) {
+      return (Number.parseFloat(token) / 100) * axisSize;
+    }
+    if (token.endsWith("px") || token === "0") {
+      return Number.parseFloat(token);
+    }
+    assert.fail(`unexpected polygon coordinate unit "${token}" in "${clipPath}"`);
+  };
+
+  return match[1].split(",").map((pair) => {
+    const [xToken, yToken] = pair.trim().split(/\s+/);
+    return {
+      x: resolveCoord(xToken, boxWidth),
+      y: resolveCoord(yToken, boxHeight),
+    };
+  });
+}
+
+function isPointInsideClockwiseConvexPolygon(point, vertices, tolerance = 0.5) {
+  for (let i = 0; i < vertices.length; i += 1) {
+    const a = vertices[i];
+    const b = vertices[(i + 1) % vertices.length];
+    const cross = (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
+    if (cross < -tolerance) {
+      return false;
+    }
+  }
+  return true;
+}
+
 const ZONE_SELECTORS = Object.freeze({
   Nameplate: ".zone-nameplate",
   Portrait: ".zone-portrait",
@@ -194,6 +229,15 @@ for (const [presetName, viewport] of Object.entries(VIEWPORT_PRESETS)) {
 
         const posterStyle = getComputedStyle(document.querySelector(".poster"));
         const bodyStyle = getComputedStyle(document.body);
+        const aboutEl = document.querySelector(".zone-about");
+        const aboutClipPath = aboutEl ? getComputedStyle(aboutEl).clipPath : "none";
+        const aboutContentRects = [".about-heading", ".about-bio"].map((selector) => {
+          const el = document.querySelector(selector);
+          return {
+            selector,
+            rect: el ? rectOf(el) : null,
+          };
+        });
 
         return {
           innerWidth: window.innerWidth,
@@ -203,6 +247,8 @@ for (const [presetName, viewport] of Object.entries(VIEWPORT_PRESETS)) {
           posterOverflowY: posterStyle.overflowY,
           bodyOverflowY: bodyStyle.overflowY,
           zones,
+          aboutClipPath,
+          aboutContentRects,
           projectRects,
           contactRects,
         };
@@ -296,6 +342,35 @@ for (const [presetName, viewport] of Object.entries(VIEWPORT_PRESETS)) {
           p0.right <= p1.left + 1 && p1.right <= p2.left + 1,
           `expected Featured Projects to sit side-by-side left-to-right at ${presetName}`
         );
+      }
+
+      // About text stays strictly clear of the diagonal clip-path polygon edge
+      const aboutRect = metrics.zones.About;
+      const aboutPolygon = parsePolygonVertices(
+        metrics.aboutClipPath,
+        aboutRect.width,
+        aboutRect.height
+      );
+      assert.equal(
+        aboutPolygon.length,
+        4,
+        `expected 4-vertex diagonal polygon on About at ${presetName}, got ${aboutPolygon.length}`
+      );
+      for (const { selector, rect } of metrics.aboutContentRects) {
+        assert.ok(rect, `expected ${selector} to render inside About`);
+        const corners = [
+          { x: rect.left - aboutRect.left, y: rect.top - aboutRect.top },
+          { x: rect.right - aboutRect.left, y: rect.top - aboutRect.top },
+          { x: rect.right - aboutRect.left, y: rect.bottom - aboutRect.top },
+          { x: rect.left - aboutRect.left, y: rect.bottom - aboutRect.top },
+        ];
+        for (const corner of corners) {
+          assert.equal(
+            isPointInsideClockwiseConvexPolygon(corner, aboutPolygon),
+            true,
+            `expected ${selector} corner (${corner.x.toFixed(1)}, ${corner.y.toFixed(1)}) to stay clear of About diagonal clip-path (${metrics.aboutClipPath}) at ${presetName}`
+          );
+        }
       }
     } finally {
       await session.close();
