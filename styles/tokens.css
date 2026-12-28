@@ -57,31 +57,25 @@
   --nameplate-pad-block: clamp(var(--space-md), 3.2vh, var(--space-lg));
   --nameplate-pad-inline: clamp(var(--space-md), 3.5vw, var(--space-xl));
   --projects-pad-block: clamp(var(--space-sm), 2.2vh, 1.75rem);
+  --projects-pad-inline: var(--gutter-inline) var(--space-md);
   --projects-gap: clamp(0.75rem, 1.4vw, 1.25rem);
-  --projects-gap-tablet: 0.65rem;
   --project-pad-inline: clamp(0.85rem, 1.2vw, 1.125rem);
-  --project-pad-inline-tablet: 0.7rem;
   --project-pad-block: clamp(0.7rem, 1.1vh, 0.95rem);
-  --project-pad-block-tablet: 0.6rem;
   --about-pad-top: clamp(var(--space-lg), 5.5vh, 4.25rem);
   --about-pad-bottom: clamp(2.25rem, 5vh, 3.75rem);
+  --contact-pad-block: var(--space-md);
   --contact-pad-end: clamp(var(--space-md), 3vw, var(--space-lg));
 
   /* Geometry */
   --frame-border-width: 4px;
   --project-border-width: 1.5px;
   --project-divider-width: 1px;
-  --portrait-width: clamp(230px, 27vw, 390px);
-  --portrait-width-tablet: clamp(200px, 26vw, 300px);
-  --portrait-width-short: clamp(160px, 20vw, 240px);
-  --portrait-width-mobile: min(68vw, 280px);
   --portrait-max-height: 46dvh;
+  --portrait-width: min(clamp(230px, 27vw, 390px), calc(var(--portrait-max-height) * 0.8));
   --contact-column-width: clamp(280px, 34vw, 460px);
-  --contact-column-width-tablet: clamp(240px, 32vw, 340px);
   --contact-wedge-slant: 2.5rem;
+  --about-clip-top-right: 62% 0;
   --about-safe-right: 40%;
-  --about-safe-right-tablet: 32%;
-  --about-mobile-cut: clamp(2rem, 8vw, 3.5rem);
   --touch-target-min: 2.75rem;
 
   /* Motion */
