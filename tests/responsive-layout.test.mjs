@@ -98,14 +98,14 @@ test("contact links meet touch-target height and text prevents horizontal overfl
     readFile(path.join(rootDir, "styles/tokens.css"), "utf8"),
   ]);
 
-  // DOM reading order matches mobile vertical stack: hero -> portrait -> about -> contact
-  const heroIdx = html.indexOf("zone-hero");
+  // DOM reading order matches mobile vertical stack: nameplate -> portrait -> about -> contact
+  const nameplateIdx = html.indexOf("zone-nameplate");
   const portraitIdx = html.indexOf("zone-portrait");
   const aboutIdx = html.indexOf("zone-about");
   const contactIdx = html.indexOf("zone-contact");
   assert.ok(
-    heroIdx > -1 && heroIdx < portraitIdx && portraitIdx < aboutIdx && aboutIdx < contactIdx,
-    "expected DOM reading order: hero -> portrait -> about -> contact"
+    nameplateIdx > -1 && nameplateIdx < portraitIdx && portraitIdx < aboutIdx && aboutIdx < contactIdx,
+    "expected DOM reading order: nameplate -> portrait -> about -> contact"
   );
 
   // Contact links must be comfortably tappable (44px / 2.75rem minimum hit target)

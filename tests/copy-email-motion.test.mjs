@@ -414,7 +414,7 @@ test("styles define gentle entrance animations and suppress all motion under pre
   assert.match(tokensCss, /--ease-out\s*:/, "expected --ease-out motion token");
 
   assert.match(mainCss, /@keyframes\s+[a-z0-9_-]+/i, "expected entrance keyframes in styles/main.css");
-  for (const zone of [".zone-hero", ".zone-portrait", ".zone-about", ".zone-contact"]) {
+  for (const zone of [".zone-nameplate", ".zone-portrait", ".zone-about", ".zone-contact"]) {
     const zoneRule = mainCss.match(new RegExp(`\\${zone}\\s*\\{[\\s\\S]*?\\}`));
     assert.ok(zoneRule, `expected rule for ${zone}`);
     assert.match(zoneRule[0], /animation\s*:/, `expected understated entrance animation on ${zone}`);
