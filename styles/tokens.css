@@ -18,8 +18,9 @@
   --color-frame-accent: #C9A982;
   --color-portrait-bg: #E8E0D2;
   --color-project-bg: #FAF7F1;
-  --color-project-divider: rgba(22, 24, 29, 0.16);
-  --shadow-project-hover: 0 10px 24px rgba(22, 24, 29, 0.08);
+  --color-project-accent: #7A5423;
+  --color-project-divider: color-mix(in srgb, var(--color-ink) 16%, transparent);
+  --shadow-project-hover: 0 10px 24px color-mix(in srgb, var(--color-ink) 8%, transparent);
   --color-focus-ring: #C9A982;
 
   /* Typography */

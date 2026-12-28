@@ -5,6 +5,26 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { crawlSiteAssets, startStaticServer } from "./helpers/static-server.mjs";
+import { extractRule } from "./helpers/css-rules.mjs";
+
+function relativeLuminance(hex) {
+  const normalized = hex.replace(/^#/, "");
+  const [r, g, b] = [0, 2, 4].map((offset) => {
+    const channel = parseInt(normalized.slice(offset, offset + 2), 16) / 255;
+    return channel <= 0.03928
+      ? channel / 12.92
+      : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(hexA, hexB) {
+  const l1 = relativeLuminance(hexA);
+  const l2 = relativeLuminance(hexB);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -171,6 +191,8 @@ test("shared editorial design tokens define palette, typography, spacing, and lo
     "--color-contact-bg",
     "--color-contact-text",
     "--color-frame-accent",
+    "--color-project-bg",
+    "--color-project-accent",
     "--font-display",
     "--font-sans",
     "--space-md",
@@ -186,6 +208,19 @@ test("shared editorial design tokens define palette, typography, spacing, and lo
 
   assert.match(tokensCss, /--font-display:[^;]*Instrument Serif[^;]*serif/i);
   assert.match(tokensCss, /--font-sans:[^;]*Plus Jakarta Sans[^;]*sans-serif/i);
+
+  const canvasHex = tokensCss.match(/--color-canvas\s*:\s*(#[0-9a-f]{6})\s*;/i)?.[1];
+  const projectBgHex = tokensCss.match(/--color-project-bg\s*:\s*(#[0-9a-f]{6})\s*;/i)?.[1];
+  const projectAccentHex = tokensCss.match(/--color-project-accent\s*:\s*(#[0-9a-f]{6})\s*;/i)?.[1];
+  assert.ok(canvasHex && projectBgHex && projectAccentHex, "expected hex tokens for canvas, project surface, and project accent");
+  assert.ok(
+    contrastRatio(projectAccentHex, projectBgHex) >= 4.5,
+    `expected --color-project-accent (${projectAccentHex}) to achieve >= 4.5:1 contrast on --color-project-bg (${projectBgHex}), got ${contrastRatio(projectAccentHex, projectBgHex).toFixed(2)}:1`
+  );
+  assert.ok(
+    contrastRatio(projectAccentHex, canvasHex) >= 4.5,
+    `expected --color-project-accent (${projectAccentHex}) to achieve >= 4.5:1 contrast on --color-canvas (${canvasHex}), got ${contrastRatio(projectAccentHex, canvasHex).toFixed(2)}:1`
+  );
 
   const mainCss = await readFile(path.join(rootDir, "styles/main.css"), "utf8");
   const combinedCss = `${tokensCss}\n${mainCss}`;
@@ -236,50 +271,50 @@ test("desktop layout styles all five geometric zones in a 100dvh composition usi
   }
   assert.doesNotMatch(mainCss, /\.zone-hero\b/, "legacy .zone-hero rules should be replaced by .zone-nameplate");
 
-  const nameplateBlock = mainCss.match(/\.zone-nameplate\s*\{[\s\S]*?\}/);
-  assert.ok(nameplateBlock, "expected .zone-nameplate rule block");
-  assert.match(nameplateBlock[0], /justify-self\s*:\s*start\b/, "Nameplate must sit flush to the left edge");
-  assert.match(nameplateBlock[0], /align-self\s*:\s*start\b/, "Nameplate must sit flush to the top edge");
-  assert.match(nameplateBlock[0], /border-top\s*:\s*0\b/, "Nameplate frame must have no top border");
-  assert.match(nameplateBlock[0], /border-left\s*:\s*0\b/, "Nameplate frame must have no left border");
+  const nameplateRule = extractRule(mainCss, ".zone-nameplate");
+  assert.ok(nameplateRule, "expected .zone-nameplate rule block");
+  assert.match(nameplateRule, /justify-self\s*:\s*start\b/, "Nameplate must sit flush to the left edge");
+  assert.match(nameplateRule, /align-self\s*:\s*start\b/, "Nameplate must sit flush to the top edge");
+  assert.match(nameplateRule, /border-top\s*:\s*0\b/, "Nameplate frame must have no top border");
+  assert.match(nameplateRule, /border-left\s*:\s*0\b/, "Nameplate frame must have no left border");
   assert.match(
-    nameplateBlock[0],
+    nameplateRule,
     /border-right\s*:[^;]*var\(--color-ink\)/,
     "Nameplate frame must have right border in primary ink color"
   );
   assert.match(
-    nameplateBlock[0],
+    nameplateRule,
     /border-bottom\s*:[^;]*var\(--color-ink\)/,
     "Nameplate frame must have bottom border in primary ink color"
   );
 
-  const portraitBlock = mainCss.match(/\.zone-portrait\s*\{[\s\S]*?\}/);
-  assert.ok(portraitBlock, "expected .zone-portrait rule block");
-  assert.match(portraitBlock[0], /grid-row\s*:\s*1\s*\/\s*3\b/, "Portrait should span rows 1-2 to share vertical space with Featured Projects");
-  assert.match(portraitBlock[0], /border-left\s*:/, "portrait frame must have left border");
-  assert.match(portraitBlock[0], /border-bottom\s*:/, "portrait frame must have bottom border");
-  assert.match(portraitBlock[0], /border-top\s*:\s*0\b/, "portrait frame must have no top border");
-  assert.match(portraitBlock[0], /border-right\s*:\s*0\b/, "portrait frame must have no right border");
+  const portraitRule = extractRule(mainCss, ".zone-portrait");
+  assert.ok(portraitRule, "expected .zone-portrait rule block");
+  assert.match(portraitRule, /grid-row\s*:\s*1\s*\/\s*3\b/, "Portrait should span rows 1-2 to share vertical space with Featured Projects");
+  assert.match(portraitRule, /border-left\s*:/, "portrait frame must have left border");
+  assert.match(portraitRule, /border-bottom\s*:/, "portrait frame must have bottom border");
+  assert.match(portraitRule, /border-top\s*:\s*0\b/, "portrait frame must have no top border");
+  assert.match(portraitRule, /border-right\s*:\s*0\b/, "portrait frame must have no right border");
 
-  const projectsBlock = mainCss.match(/\.zone-projects\s*\{[\s\S]*?\}/);
-  assert.ok(projectsBlock, "expected .zone-projects rule block");
-  assert.match(projectsBlock[0], /grid-row\s*:\s*2\b/, "Featured Projects must sit in row 2 below Nameplate and above About");
+  const projectsRule = extractRule(mainCss, ".zone-projects");
+  assert.ok(projectsRule, "expected .zone-projects rule block");
+  assert.match(projectsRule, /grid-row\s*:\s*2\b/, "Featured Projects must sit in row 2 below Nameplate and above About");
 
-  const projectsListBlock = mainCss.match(/\.projects-list\s*\{[\s\S]*?\}/);
-  assert.ok(projectsListBlock, "expected .projects-list rule block");
+  const projectsListRule = extractRule(mainCss, ".projects-list");
+  assert.ok(projectsListRule, "expected .projects-list rule block");
   assert.match(
-    projectsListBlock[0],
+    projectsListRule,
     /grid-template-columns\s*:\s*repeat\(\s*3\s*,\s*minmax\(\s*0\s*,\s*1fr\s*\)\s*\)/,
     "Featured Projects must render as a three-column horizontal row on desktop"
   );
 
-  const projectLinkBlock = mainCss.match(/\.project-link\s*\{[\s\S]*?\}/);
-  assert.ok(projectLinkBlock, "expected .project-link rule block");
-  assert.match(projectLinkBlock[0], /border\s*:/, "Project link must have a crisp editorial border");
+  const projectLinkRule = extractRule(mainCss, ".project-link");
+  assert.ok(projectLinkRule, "expected .project-link rule block");
+  assert.match(projectLinkRule, /border\s*:/, "Project link must have a crisp editorial border");
 
-  const projectHeaderBlock = mainCss.match(/\.project-header\s*\{[\s\S]*?\}/);
-  assert.ok(projectHeaderBlock, "expected .project-header rule block");
-  assert.match(projectHeaderBlock[0], /border-bottom\s*:/, "Project header must include a hairline horizontal divider");
+  const projectHeaderRule = extractRule(mainCss, ".project-header");
+  assert.ok(projectHeaderRule, "expected .project-header rule block");
+  assert.match(projectHeaderRule, /border-bottom\s*:/, "Project header must include a hairline horizontal divider");
 
   assert.match(
     mainCss,

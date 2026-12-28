@@ -4,4 +4,4 @@ Author the three **Featured Projects** directly as static semantic HTML in `inde
 
 ## Considered Options
 
-- **JavaScript data module (`scripts/projects.js`)**: Rejected for now to avoid extra runtime indirection for three fixed cards. Worth revisiting if **Featured Projects** later needs frequent updates, dynamic GitHub metadata, or rotation from a larger pool of projects—migrating the three static list items to a data-driven renderer is straightforward.
+- **JavaScript data module (`scripts/projects.js`)**: Rejected for now to avoid extra runtime indirection for three fixed **Project** items. Worth revisiting if **Featured Projects** later needs frequent updates, dynamic GitHub metadata, or rotation from a larger pool of projects—migrating the three static list items to a data-driven renderer is straightforward.

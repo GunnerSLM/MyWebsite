@@ -185,24 +185,24 @@ ul {
 .project-link:focus-visible {
   transform: translateY(var(--project-lift));
   box-shadow: var(--shadow-project-hover);
-  border-color: var(--color-frame-accent);
+  border-color: var(--color-project-accent);
 }
 
 .project-link:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
+  outline: 2px solid var(--color-project-accent);
   outline-offset: 4px;
 }
 
 .project-link:hover .project-header,
 .project-link:focus-visible .project-header {
-  border-bottom-color: var(--color-frame-accent);
+  border-bottom-color: var(--color-project-accent);
 }
 
 .project-link:hover .project-title,
 .project-link:focus-visible .project-title,
 .project-link:hover .project-external-cue,
 .project-link:focus-visible .project-external-cue {
-  color: var(--color-frame-accent);
+  color: var(--color-project-accent);
 }
 
 .project-link:hover .project-external-cue,

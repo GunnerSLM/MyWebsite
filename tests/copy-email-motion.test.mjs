@@ -427,19 +427,24 @@ test("Featured Projects define hover/focus lift, soft shadow, and warm-gold acce
   );
   assert.match(
     projectHoverFocusMatch[1],
-    /border-color\s*:\s*var\(--color-frame-accent\)/,
-    "expected warm-gold border accent highlight on Project hover/focus"
+    /border-color\s*:\s*var\(--color-project-accent\)/,
+    "expected high-contrast warm-gold border accent highlight on Project hover/focus"
   );
 
   assert.match(
     mainCss,
-    /\.project-link:focus-visible\s*\{[\s\S]*?outline\s*:\s*[^;]*var\(--color-focus-ring\)/,
-    "expected high-contrast focus-visible outline on .project-link using --color-focus-ring"
+    /\.project-link:focus-visible\s*\{[\s\S]*?outline\s*:\s*[^;]*var\(--color-project-accent\)/,
+    "expected high-contrast focus-visible outline on .project-link using --color-project-accent"
   );
   assert.match(
     mainCss,
-    /\.project-link:hover\s+\.project-title[\s\S]*?\.project-link:focus-visible\s+\.project-external-cue\s*\{[\s\S]*?color\s*:\s*var\(--color-frame-accent\)/,
-    "expected warm-gold accent highlight on Project title and external-link indicator on hover/focus"
+    /\.project-link:hover\s+\.project-header,\s*\.project-link:focus-visible\s+\.project-header\s*\{[\s\S]*?border-bottom-color\s*:\s*var\(--color-project-accent\)/,
+    "expected high-contrast warm-gold header divider accent on Project hover/focus"
+  );
+  assert.match(
+    mainCss,
+    /\.project-link:hover\s+\.project-title[\s\S]*?\.project-link:focus-visible\s+\.project-external-cue\s*\{[\s\S]*?color\s*:\s*var\(--color-project-accent\)/,
+    "expected high-contrast warm-gold accent highlight on Project title and external-link indicator on hover/focus"
   );
 });
 
