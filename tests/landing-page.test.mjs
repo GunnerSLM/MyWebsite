@@ -18,6 +18,7 @@ test("index.html defines semantic landmarks, heading hierarchy, and editorial fo
   assert.match(html, /<nav\b[^>]*>[\s\S]*<\/nav>/i, "expected <nav> landmark for contact links");
 
   assert.match(html, /<h1\b[^>]*>\s*Gunner\s*<\/h1>/i, "expected <h1> displaying Gunner");
+  assert.match(html, /<h2\b[^>]*>\s*Featured Projects\s*<\/h2>/i, "expected <h2> displaying Featured Projects");
   assert.match(html, /<h2\b[^>]*>\s*About\s*<\/h2>/i, "expected <h2> displaying About");
 
   const nameplateMatch = html.match(/<section\b[^>]*class="[^"]*\bzone-nameplate\b[^"]*"[^>]*>([\s\S]*?)<\/section>/i);
@@ -76,6 +77,75 @@ test("contact bar includes direct inline clickable GitHub and placeholder email 
   );
 });
 
+test("Featured Projects renders three static semantic Project links with two-part anatomy and safe external attributes", async () => {
+  const html = await readFile(path.join(rootDir, "index.html"), "utf8");
+
+  const projectsMatch = html.match(
+    /<section\b[^>]*class="[^"]*\bzone-projects\b[^"]*"[^>]*>([\s\S]*?)<\/section>/i
+  );
+  assert.ok(projectsMatch, "expected Featured Projects section (.zone-projects)");
+
+  const projectsHtml = projectsMatch[1];
+  const items = [...projectsHtml.matchAll(/<li\b[^>]*class="[^"]*\bproject-item\b[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)];
+  assert.equal(items.length, 3, "expected exactly three static Project items in Featured Projects");
+
+  for (const [index, [, itemHtml]] of items.entries()) {
+    const anchors = [...itemHtml.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
+    assert.equal(
+      anchors.length,
+      1,
+      `Project ${index + 1} must act as a single clickable <a> link`
+    );
+
+    const [, anchorAttrs, anchorBody] = anchors[0];
+    assert.match(
+      anchorAttrs,
+      /href="https:\/\/github\.com\/GunnerSLM"/i,
+      `Project ${index + 1} must link to https://github.com/GunnerSLM`
+    );
+    assert.match(
+      anchorAttrs,
+      /target="_blank"/i,
+      `Project ${index + 1} must open in a new tab`
+    );
+    assert.match(
+      anchorAttrs,
+      /rel="[^"]*\bnoopener\b[^"]*\bnoreferrer\b[^"]*"/i,
+      `Project ${index + 1} must include safe external-link rel="noopener noreferrer"`
+    );
+
+    assert.match(
+      anchorBody,
+      /class="[^"]*\bproject-header\b[^"]*"/i,
+      `Project ${index + 1} must include a title header band (.project-header)`
+    );
+    assert.match(
+      anchorBody,
+      /<h3\b[^>]*class="[^"]*\bproject-title\b[^"]*"[^>]*>[\s\S]+?<\/h3>/i,
+      `Project ${index + 1} must include a semantic <h3> title (.project-title)`
+    );
+    assert.match(
+      anchorBody,
+      /class="[^"]*\bproject-external-cue\b[^"]*"[^>]*aria-hidden="true"/i,
+      `Project ${index + 1} must include a decorative external-link cue (.project-external-cue)`
+    );
+    const descMatch = anchorBody.match(
+      /<p\b[^>]*class="[^"]*\bproject-description\b[^"]*"[^>]*>([\s\S]*?)<\/p>/i
+    );
+    assert.ok(descMatch, `Project ${index + 1} must include a concise description (.project-description)`);
+    assert.ok(
+      descMatch[1].trim().length >= 30,
+      `Project ${index + 1} description should be a concise multi-line placeholder`
+    );
+  }
+
+  assert.doesNotMatch(
+    html,
+    /scripts\/projects\.js/i,
+    "Featured Projects must be authored as static HTML without a JS data module (ADR-0001)"
+  );
+});
+
 test("shared editorial design tokens define palette, typography, spacing, and lock against OS dark mode", async () => {
   const html = await readFile(path.join(rootDir, "index.html"), "utf8");
   assert.match(
@@ -129,7 +199,7 @@ test("shared editorial design tokens define palette, typography, spacing, and lo
   }
 });
 
-test("desktop layout styles all four geometric zones in a 100dvh composition using tokens", async () => {
+test("desktop layout styles all five geometric zones in a 100dvh composition using tokens", async () => {
   const html = await readFile(path.join(rootDir, "index.html"), "utf8");
   assert.match(
     html,
@@ -155,7 +225,13 @@ test("desktop layout styles all four geometric zones in a 100dvh composition usi
     "styles/main.css should define fluid clamp() spacing and sizing in styles/tokens.css"
   );
 
-  for (const selector of [".zone-nameplate", ".zone-portrait", ".zone-about", ".zone-contact"]) {
+  for (const selector of [
+    ".zone-nameplate",
+    ".zone-portrait",
+    ".zone-projects",
+    ".zone-about",
+    ".zone-contact",
+  ]) {
     assert.ok(mainCss.includes(selector), `expected layout rule for ${selector}`);
   }
   assert.doesNotMatch(mainCss, /\.zone-hero\b/, "legacy .zone-hero rules should be replaced by .zone-nameplate");
@@ -179,10 +255,31 @@ test("desktop layout styles all four geometric zones in a 100dvh composition usi
 
   const portraitBlock = mainCss.match(/\.zone-portrait\s*\{[\s\S]*?\}/);
   assert.ok(portraitBlock, "expected .zone-portrait rule block");
+  assert.match(portraitBlock[0], /grid-row\s*:\s*1\s*\/\s*3\b/, "Portrait should span rows 1-2 to share vertical space with Featured Projects");
   assert.match(portraitBlock[0], /border-left\s*:/, "portrait frame must have left border");
   assert.match(portraitBlock[0], /border-bottom\s*:/, "portrait frame must have bottom border");
   assert.match(portraitBlock[0], /border-top\s*:\s*0\b/, "portrait frame must have no top border");
   assert.match(portraitBlock[0], /border-right\s*:\s*0\b/, "portrait frame must have no right border");
+
+  const projectsBlock = mainCss.match(/\.zone-projects\s*\{[\s\S]*?\}/);
+  assert.ok(projectsBlock, "expected .zone-projects rule block");
+  assert.match(projectsBlock[0], /grid-row\s*:\s*2\b/, "Featured Projects must sit in row 2 below Nameplate and above About");
+
+  const projectsListBlock = mainCss.match(/\.projects-list\s*\{[\s\S]*?\}/);
+  assert.ok(projectsListBlock, "expected .projects-list rule block");
+  assert.match(
+    projectsListBlock[0],
+    /grid-template-columns\s*:\s*repeat\(\s*3\s*,\s*minmax\(\s*0\s*,\s*1fr\s*\)\s*\)/,
+    "Featured Projects must render as a three-column horizontal row on desktop"
+  );
+
+  const projectLinkBlock = mainCss.match(/\.project-link\s*\{[\s\S]*?\}/);
+  assert.ok(projectLinkBlock, "expected .project-link rule block");
+  assert.match(projectLinkBlock[0], /border\s*:/, "Project link must have a crisp editorial border");
+
+  const projectHeaderBlock = mainCss.match(/\.project-header\s*\{[\s\S]*?\}/);
+  assert.ok(projectHeaderBlock, "expected .project-header rule block");
+  assert.match(projectHeaderBlock[0], /border-bottom\s*:/, "Project header must include a hairline horizontal divider");
 
   assert.match(
     mainCss,
