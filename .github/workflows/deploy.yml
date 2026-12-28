@@ -50,23 +50,7 @@ jobs:
       - name: Stage static site
         env:
           ASSET_VERSION: ${{ github.sha }}
-        run: |
-          rm -rf _site
-          mkdir -p _site
-          cp index.html _site/
-          cp -R styles scripts assets _site/
-          version="${ASSET_VERSION:-dev}"
-          version="${version:0:8}"
-          node -e '
-            const fs = require("node:fs");
-            const v = process.argv[1];
-            const html = fs.readFileSync("_site/index.html", "utf8");
-            const stamped = html.replace(
-              /((?:href|src)="(?:styles|scripts)\/[^"?]+\.(?:css|js))"/g,
-              `$1?v=${v}"`
-            );
-            fs.writeFileSync("_site/index.html", stamped);
-          ' "$version"
+        run: node tools/stage-site.mjs _site
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
