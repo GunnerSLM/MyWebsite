@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -209,18 +209,32 @@ test("shared editorial design tokens define palette, typography, spacing, and lo
   assert.match(tokensCss, /--font-display:[^;]*Instrument Serif[^;]*serif/i);
   assert.match(tokensCss, /--font-sans:[^;]*Plus Jakarta Sans[^;]*sans-serif/i);
 
-  const canvasHex = tokensCss.match(/--color-canvas\s*:\s*(#[0-9a-f]{6})\s*;/i)?.[1];
-  const projectBgHex = tokensCss.match(/--color-project-bg\s*:\s*(#[0-9a-f]{6})\s*;/i)?.[1];
-  const projectAccentHex = tokensCss.match(/--color-project-accent\s*:\s*(#[0-9a-f]{6})\s*;/i)?.[1];
-  assert.ok(canvasHex && projectBgHex && projectAccentHex, "expected hex tokens for canvas, project surface, and project accent");
-  assert.ok(
-    contrastRatio(projectAccentHex, projectBgHex) >= 4.5,
-    `expected --color-project-accent (${projectAccentHex}) to achieve >= 4.5:1 contrast on --color-project-bg (${projectBgHex}), got ${contrastRatio(projectAccentHex, projectBgHex).toFixed(2)}:1`
+  const hexTokens = Object.fromEntries(
+    [...tokensCss.matchAll(/(--[a-z0-9-]+)\s*:\s*(#[0-9a-f]{6})\s*;/gi)].map((m) => [m[1], m[2]])
   );
-  assert.ok(
-    contrastRatio(projectAccentHex, canvasHex) >= 4.5,
-    `expected --color-project-accent (${projectAccentHex}) to achieve >= 4.5:1 contrast on --color-canvas (${canvasHex}), got ${contrastRatio(projectAccentHex, canvasHex).toFixed(2)}:1`
-  );
+  const contrastPairs = [
+    ["--color-ink", "--color-canvas", 4.5],
+    ["--color-ink-muted", "--color-canvas", 4.5],
+    ["--color-ink", "--color-project-bg", 4.5],
+    ["--color-ink-muted", "--color-project-bg", 4.5],
+    ["--color-project-accent", "--color-project-bg", 4.5],
+    ["--color-project-accent", "--color-canvas", 4.5],
+    ["--color-about-text", "--color-about-bg", 4.5],
+    ["--color-about-muted", "--color-about-bg", 4.5],
+    ["--color-contact-text", "--color-contact-bg", 4.5],
+    ["--color-contact-hover", "--color-contact-bg", 4.5],
+    ["--color-focus-ring", "--color-contact-bg", 3.0],
+  ];
+  for (const [fgToken, bgToken, minRatio] of contrastPairs) {
+    const fgHex = hexTokens[fgToken];
+    const bgHex = hexTokens[bgToken];
+    assert.ok(fgHex && bgHex, `expected hex tokens for ${fgToken} and ${bgToken}`);
+    const ratio = contrastRatio(fgHex, bgHex);
+    assert.ok(
+      ratio >= minRatio,
+      `expected ${fgToken} (${fgHex}) on ${bgToken} (${bgHex}) to achieve >= ${minRatio}:1 WCAG AA contrast, got ${ratio.toFixed(2)}:1`
+    );
+  }
 
   const mainCss = await readFile(path.join(rootDir, "styles/main.css"), "utf8");
   const combinedCss = `${tokensCss}\n${mainCss}`;
@@ -334,6 +348,32 @@ test("all relative assets load with HTTP 200 at root and under a repository subp
       assert.ok(localRefs.length >= 3, "expected stylesheets and portrait SVG asset references");
     } finally {
       await server.close();
+    }
+  }
+});
+
+test("ADRs in docs/adr/ avoid forbidden glossary synonyms", async () => {
+  const glossary = await readFile(path.join(rootDir, "GLOSSARY.md"), "utf8");
+  const avoidedTerms = [...glossary.matchAll(/^_Avoid_:\s*(.+)$/gm)]
+    .flatMap((m) => m[1].split(","))
+    .map((term) => term.trim())
+    .filter(Boolean);
+  assert.ok(avoidedTerms.length > 0, "expected _Avoid_ terms in GLOSSARY.md");
+
+  const adrDir = path.join(rootDir, "docs", "adr");
+  const adrFiles = (await readdir(adrDir)).filter((name) => name.endsWith(".md"));
+  assert.ok(adrFiles.length > 0, "expected at least one ADR file in docs/adr/");
+
+  for (const file of adrFiles) {
+    const content = await readFile(path.join(adrDir, file), "utf8");
+    for (const term of avoidedTerms) {
+      const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const pattern = new RegExp(`\\b${escaped}s?\\b`, "i");
+      assert.doesNotMatch(
+        content,
+        pattern,
+        `ADR ${file} uses avoided glossary synonym "${term}" — use the canonical term from GLOSSARY.md`
+      );
     }
   }
 });

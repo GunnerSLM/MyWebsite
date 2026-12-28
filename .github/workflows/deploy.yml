@@ -1,6 +1,9 @@
 name: Deploy to GitHub Pages
 
 on:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - main
@@ -16,7 +19,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run test suite
+        run: npm test
+
   deploy:
+    needs: test
+    if: github.event_name != 'pull_request'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -29,11 +48,25 @@ jobs:
         uses: actions/configure-pages@v5
 
       - name: Stage static site
+        env:
+          ASSET_VERSION: ${{ github.sha }}
         run: |
           rm -rf _site
           mkdir -p _site
           cp index.html _site/
           cp -R styles scripts assets _site/
+          version="${ASSET_VERSION:-dev}"
+          version="${version:0:8}"
+          node -e '
+            const fs = require("node:fs");
+            const v = process.argv[1];
+            const html = fs.readFileSync("_site/index.html", "utf8");
+            const stamped = html.replace(
+              /((?:href|src)="(?:styles|scripts)\/[^"?]+\.(?:css|js))"/g,
+              `$1?v=${v}"`
+            );
+            fs.writeFileSync("_site/index.html", stamped);
+          ' "$version"
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
