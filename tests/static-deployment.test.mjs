@@ -16,6 +16,15 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 const stageScriptPath = path.join(rootDir, "tools", "stage-site.mjs");
 const workflowPath = path.join(rootDir, ".github", "workflows", "deploy.yml");
+const FORBIDDEN_DEV_ENTRIES = [
+  "tests",
+  "docs",
+  ".github",
+  "tools",
+  "package.json",
+  "package-lock.json",
+  "node_modules",
+];
 
 test("staging CLI produces a servable site at root and repository subpath without non-site files", async () => {
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "website-stage-"));
@@ -29,13 +38,7 @@ test("staging CLI produces a servable site at root and repository subpath withou
       "README.md",
       "AGENTS.md",
       "GLOSSARY.md",
-      "docs",
-      "tests",
-      ".github",
-      "tools",
-      "package.json",
-      "package-lock.json",
-      "node_modules",
+      ...FORBIDDEN_DEV_ENTRIES,
     ];
     for (const forbidden of forbiddenEntries) {
       assert.ok(
@@ -55,12 +58,11 @@ test("staging CLI produces a servable site at root and repository subpath withou
 
         for (const excluded of [
           "README.md",
+          ...FORBIDDEN_DEV_ENTRIES,
           "tests/static-deployment.test.mjs",
           "tools/stage-site.mjs",
           "docs/adr/0001-static-html-featured-projects.md",
           ".github/workflows/deploy.yml",
-          "package.json",
-          "package-lock.json",
           "node_modules/placeholder/index.js",
         ]) {
           const res = await fetch(new URL(excluded, server.baseUrl));
@@ -165,16 +167,7 @@ test("stageSite excludes package manifests, dependencies, and dev tooling even w
 
     const stagedEntries = await readdir(outDir);
     assert.ok(stagedEntries.includes("index.html"), "expected staged output to include index.html");
-    for (const forbidden of [
-      "tests",
-      "docs",
-      ".github",
-      "tools",
-      "node_modules",
-      "package.json",
-      "package-lock.json",
-      "stale.txt",
-    ]) {
+    for (const forbidden of [...FORBIDDEN_DEV_ENTRIES, "stale.txt"]) {
       assert.ok(
         !stagedEntries.includes(forbidden),
         `expected staged output to exclude ${forbidden}`

@@ -71,7 +71,7 @@
   --project-border-width: 1.5px;
   --project-divider-width: 1px;
   --portrait-max-height: 46dvh;
-  --portrait-width: min(clamp(230px, 27vw, 390px), calc(var(--portrait-max-height) * 0.8));
+  --portrait-width-ideal: clamp(230px, 27vw, 390px);
   --contact-column-width: clamp(280px, 34vw, 460px);
   --contact-wedge-slant: 2.5rem;
   --about-clip-top-right: 62% 0;

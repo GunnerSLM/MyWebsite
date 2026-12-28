@@ -633,7 +633,7 @@ test("every rendered text/surface color pair across all five Poster zones meets 
       ["Project hover accent cue on Project surface", projectHoverColors.cue, restColors.projectBg],
       ["Project focus-visible accent outline on canvas", projectFocusOutline, restColors.canvasBg],
       ["About heading on About surface", restColors.aboutHeading, restColors.aboutBg],
-      ["About muted bio on About surface", restColors.aboutBio, restColors.aboutBg],
+      ["About muted copy on About surface", restColors.aboutBio, restColors.aboutBg],
       ["Contact link on Contact surface", restColors.contactLink, restColors.contactBg],
       ["Contact hover link on Contact surface", contactHoverColor, restColors.contactBg],
       ["Contact Copied badge on Contact surface", restColors.contactCopiedBadge, restColors.contactBg],

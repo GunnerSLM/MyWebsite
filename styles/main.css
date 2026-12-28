@@ -27,6 +27,7 @@ ul {
 
 /* Full-viewport desktop geometric poster composition */
 .poster {
+  --portrait-width: min(var(--portrait-width-ideal), calc(var(--portrait-max-height) * 0.8));
   min-height: 100dvh;
   width: 100%;
   display: grid;
@@ -357,7 +358,7 @@ ul {
 @media (max-width: 1080px) {
   .poster {
     --contact-column-width: clamp(240px, 32vw, 340px);
-    --portrait-width: min(clamp(200px, 26vw, 300px), calc(var(--portrait-max-height) * 0.8));
+    --portrait-width-ideal: clamp(200px, 26vw, 300px);
     --projects-pad-block: var(--space-sm);
     --projects-pad-inline: var(--space-md) var(--space-sm);
     --projects-gap: 0.65rem;

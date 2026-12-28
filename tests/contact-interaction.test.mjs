@@ -14,6 +14,25 @@ test.after(async () => {
   await harness?.close();
 });
 
+function readContactState(page) {
+  return page.evaluate(() => {
+    const trigger = document.querySelector("[data-contact-email]");
+    const badge = trigger?.querySelector(".contact-copy-badge");
+    const emailText = trigger?.querySelector(".contact-email-text");
+    const status = document.querySelector("[data-copy-status]");
+    return {
+      email: trigger?.getAttribute("data-contact-email") ?? null,
+      href: trigger?.getAttribute("href") ?? null,
+      copiedAttr: trigger?.getAttribute("data-copied") ?? null,
+      badgeOpacity: badge ? Number.parseFloat(getComputedStyle(badge).opacity) : null,
+      emailTextOpacity: emailText ? Number.parseFloat(getComputedStyle(emailText).opacity) : null,
+      statusRole: status?.getAttribute("role") ?? null,
+      statusAriaLive: status?.getAttribute("aria-live") ?? null,
+      statusText: status?.textContent ?? null,
+    };
+  });
+}
+
 test("Contact copy-email module exposes only initCopyEmail with no unused clipboard export", () => {
   assert.deepEqual(Object.keys(contactModule), ["initCopyEmail"]);
   assert.equal(typeof contactModule.initCopyEmail, "function");
@@ -29,23 +48,9 @@ test("auto-initializes on load, copies email to clipboard, shows Copied badge, a
   try {
     await session.page.clock.install();
     await session.page.reload({ waitUntil: "load" });
+    await session.page.clock.pauseAt(Date.now() + 10_000);
 
-    const beforeClick = await session.page.evaluate(() => {
-      const trigger = document.querySelector("[data-contact-email]");
-      const badge = trigger?.querySelector(".contact-copy-badge");
-      const emailText = trigger?.querySelector(".contact-email-text");
-      const status = document.querySelector("[data-copy-status]");
-      return {
-        email: trigger?.getAttribute("data-contact-email"),
-        href: trigger?.getAttribute("href"),
-        copiedAttr: trigger?.getAttribute("data-copied"),
-        badgeOpacity: badge ? Number.parseFloat(getComputedStyle(badge).opacity) : null,
-        emailTextOpacity: emailText ? Number.parseFloat(getComputedStyle(emailText).opacity) : null,
-        statusRole: status?.getAttribute("role"),
-        statusAriaLive: status?.getAttribute("aria-live"),
-        statusText: status?.textContent ?? null,
-      };
-    });
+    const beforeClick = await readContactState(session.page);
 
     assert.equal(beforeClick.email, "gunner@example.com");
     assert.equal(beforeClick.href, "mailto:gunner@example.com");
@@ -57,48 +62,24 @@ test("auto-initializes on load, copies email to clipboard, shows Copied badge, a
     assert.equal(beforeClick.statusText, "");
 
     await session.page.click("[data-contact-email]");
+    await session.page.waitForSelector('[data-contact-email][data-copied="true"]');
 
-    const afterClick = await session.page.evaluate(async () => {
-      const trigger = document.querySelector("[data-contact-email]");
-      const badge = trigger?.querySelector(".contact-copy-badge");
-      const emailText = trigger?.querySelector(".contact-email-text");
-      const status = document.querySelector("[data-copy-status]");
-      return {
-        clipboardText: await navigator.clipboard.readText(),
-        copiedAttr: trigger?.getAttribute("data-copied"),
-        badgeOpacity: badge ? Number.parseFloat(getComputedStyle(badge).opacity) : null,
-        emailTextOpacity: emailText ? Number.parseFloat(getComputedStyle(emailText).opacity) : null,
-        statusText: status?.textContent ?? null,
-      };
-    });
+    const afterClick = await readContactState(session.page);
+    const clipboardText = await session.page.evaluate(() => navigator.clipboard.readText());
 
-    assert.equal(afterClick.clipboardText, "gunner@example.com");
+    assert.equal(clipboardText, "gunner@example.com");
     assert.equal(afterClick.copiedAttr, "true");
     assert.equal(afterClick.badgeOpacity, 1, "Copied badge should be visible after click");
     assert.equal(afterClick.emailTextOpacity, 0, "Email text should hide while Copied badge is shown");
     assert.equal(afterClick.statusText, "Copied gunner@example.com");
 
     await session.page.clock.runFor(1999);
-    const beforeReset = await session.page.evaluate(() => ({
-      copiedAttr: document.querySelector("[data-contact-email]")?.getAttribute("data-copied"),
-      statusText: document.querySelector("[data-copy-status]")?.textContent ?? null,
-    }));
+    const beforeReset = await readContactState(session.page);
     assert.equal(beforeReset.copiedAttr, "true", "Copied state should remain active before 2000ms");
     assert.equal(beforeReset.statusText, "Copied gunner@example.com");
 
     await session.page.clock.runFor(1);
-    const afterReset = await session.page.evaluate(() => {
-      const trigger = document.querySelector("[data-contact-email]");
-      const badge = trigger?.querySelector(".contact-copy-badge");
-      const emailText = trigger?.querySelector(".contact-email-text");
-      const status = document.querySelector("[data-copy-status]");
-      return {
-        copiedAttr: trigger?.getAttribute("data-copied"),
-        badgeOpacity: badge ? Number.parseFloat(getComputedStyle(badge).opacity) : null,
-        emailTextOpacity: emailText ? Number.parseFloat(getComputedStyle(emailText).opacity) : null,
-        statusText: status?.textContent ?? null,
-      };
-    });
+    const afterReset = await readContactState(session.page);
 
     assert.equal(afterReset.copiedAttr, null, "Copied state should reset after 2000ms");
     assert.equal(afterReset.badgeOpacity, 0, "Copied badge should return to hidden after 2000ms");
@@ -119,15 +100,13 @@ test("repeated clicks reset the two-second timer so Copied feedback stays active
   try {
     await session.page.clock.install();
     await session.page.reload({ waitUntil: "load" });
+    await session.page.clock.pauseAt(Date.now() + 10_000);
 
     await session.page.click("[data-contact-email]");
     await session.page.waitForSelector('[data-contact-email][data-copied="true"]');
     await session.page.clock.runFor(1500);
 
-    const beforeSecondClick = await session.page.evaluate(() => ({
-      copiedAttr: document.querySelector("[data-contact-email]")?.getAttribute("data-copied"),
-      statusText: document.querySelector("[data-copy-status]")?.textContent ?? null,
-    }));
+    const beforeSecondClick = await readContactState(session.page);
     assert.equal(beforeSecondClick.copiedAttr, "true");
     assert.equal(beforeSecondClick.statusText, "Copied gunner@example.com");
 
@@ -136,10 +115,7 @@ test("repeated clicks reset the two-second timer so Copied feedback stays active
     await session.page.evaluate(() => navigator.clipboard.readText());
     await session.page.clock.runFor(1000);
 
-    const afterOriginalDeadline = await session.page.evaluate(() => ({
-      copiedAttr: document.querySelector("[data-contact-email]")?.getAttribute("data-copied"),
-      statusText: document.querySelector("[data-copy-status]")?.textContent ?? null,
-    }));
+    const afterOriginalDeadline = await readContactState(session.page);
     assert.equal(
       afterOriginalDeadline.copiedAttr,
       "true",
@@ -148,10 +124,7 @@ test("repeated clicks reset the two-second timer so Copied feedback stays active
     assert.equal(afterOriginalDeadline.statusText, "Copied gunner@example.com");
 
     await session.page.clock.runFor(1000);
-    const afterSecondDeadline = await session.page.evaluate(() => ({
-      copiedAttr: document.querySelector("[data-contact-email]")?.getAttribute("data-copied"),
-      statusText: document.querySelector("[data-copy-status]")?.textContent ?? null,
-    }));
+    const afterSecondDeadline = await readContactState(session.page);
     assert.equal(afterSecondDeadline.copiedAttr, null, "state should reset 2000ms after second click");
     assert.equal(afterSecondDeadline.statusText, "");
   } finally {
@@ -193,26 +166,19 @@ test("probes clipboard capability once per click and falls back to execCommand w
 
     await session.page.click("[data-contact-email]");
 
-    const result = await session.page.evaluate(() => {
-      const trigger = document.querySelector("[data-contact-email]");
-      const badge = trigger?.querySelector(".contact-copy-badge");
-      const status = document.querySelector("[data-copy-status]");
-      return {
-        probeCount: window.__clipboardProbeCount,
-        execCopyCalls: window.__execCopyCalls,
-        remainingTextareas: document.querySelectorAll("textarea").length,
-        copiedAttr: trigger?.getAttribute("data-copied"),
-        badgeOpacity: badge ? Number.parseFloat(getComputedStyle(badge).opacity) : null,
-        statusText: status?.textContent ?? null,
-      };
-    });
+    const fallbackTelemetry = await session.page.evaluate(() => ({
+      probeCount: window.__clipboardProbeCount,
+      execCopyCalls: window.__execCopyCalls,
+      remainingTextareas: document.querySelectorAll("textarea").length,
+    }));
+    const contactState = await readContactState(session.page);
 
-    assert.equal(result.probeCount, 1, "expected single-pass clipboard capability detection per click");
-    assert.deepEqual(result.execCopyCalls, [{ cmd: "copy", value: "gunner@example.com" }]);
-    assert.equal(result.remainingTextareas, 0, "temporary fallback textarea should be removed");
-    assert.equal(result.copiedAttr, "true");
-    assert.equal(result.badgeOpacity, 1);
-    assert.equal(result.statusText, "Copied gunner@example.com");
+    assert.equal(fallbackTelemetry.probeCount, 1, "expected single-pass clipboard capability detection per click");
+    assert.deepEqual(fallbackTelemetry.execCopyCalls, [{ cmd: "copy", value: "gunner@example.com" }]);
+    assert.equal(fallbackTelemetry.remainingTextareas, 0, "temporary fallback textarea should be removed");
+    assert.equal(contactState.copiedAttr, "true");
+    assert.equal(contactState.badgeOpacity, 1);
+    assert.equal(contactState.statusText, "Copied gunner@example.com");
   } finally {
     await session.close();
   }
@@ -254,19 +220,16 @@ test("leaves native mailto: navigation unblocked when clipboard APIs are unavail
 
     await session.page.click("[data-contact-email]");
 
-    const result = await session.page.evaluate(() => ({
-      click: window.__clickResult,
-      copiedAttr: document.querySelector("[data-contact-email]")?.getAttribute("data-copied"),
-      statusText: document.querySelector("[data-copy-status]")?.textContent ?? null,
-    }));
+    const click = await session.page.evaluate(() => window.__clickResult);
+    const contactState = await readContactState(session.page);
 
     assert.deepEqual(pageErrors, [], "unavailable clipboard must not throw uncaught errors");
-    assert.deepEqual(result.click, {
+    assert.deepEqual(click, {
       defaultPrevented: false,
       href: "mailto:gunner@example.com",
     });
-    assert.equal(result.copiedAttr, null);
-    assert.equal(result.statusText, "");
+    assert.equal(contactState.copiedAttr, null);
+    assert.equal(contactState.statusText, "");
   } finally {
     await session.close();
   }
@@ -308,18 +271,15 @@ test("falls back to mailto: navigation without showing Copied when clipboard wri
     // Yield a macrotask so async writeText rejection and fallback navigation settle.
     await session.page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
-    const result = await session.page.evaluate(() => ({
-      copiedAttr: document.querySelector("[data-contact-email]")?.getAttribute("data-copied"),
-      statusText: document.querySelector("[data-copy-status]")?.textContent ?? null,
-    }));
+    const contactState = await readContactState(session.page);
 
     assert.deepEqual(pageErrors, [], "clipboard failure fallback must not throw uncaught errors");
     assert.ok(
       requestedNavigations.includes("mailto:gunner@example.com"),
       `expected fallback navigation to mailto:gunner@example.com, observed: ${JSON.stringify(requestedNavigations)}`
     );
-    assert.equal(result.copiedAttr, null, "must not show Copied when clipboard write fails");
-    assert.equal(result.statusText, "", "must not announce Copied when clipboard write fails");
+    assert.equal(contactState.copiedAttr, null, "must not show Copied when clipboard write fails");
+    assert.equal(contactState.statusText, "", "must not announce Copied when clipboard write fails");
   } finally {
     await session.close();
   }
@@ -335,6 +295,7 @@ test("destroy() removes the click listener and cancels any pending reset timer",
   try {
     await session.page.clock.install();
     await session.page.reload({ waitUntil: "load" });
+    await session.page.clock.pauseAt(Date.now() + 10_000);
 
     const hasController = await session.page.evaluate(async () => {
       const { initCopyEmail } = await import("/scripts/main.js");
@@ -354,10 +315,7 @@ test("destroy() removes the click listener and cancels any pending reset timer",
 
     // Advancing past 2000ms proves the pending reset timer was cancelled.
     await session.page.clock.runFor(2500);
-    const afterTimerWindow = await session.page.evaluate(() => ({
-      copiedAttr: document.querySelector("[data-contact-email]")?.getAttribute("data-copied"),
-      statusText: document.querySelector("[data-copy-status]")?.textContent ?? null,
-    }));
+    const afterTimerWindow = await readContactState(session.page);
     assert.equal(
       afterTimerWindow.copiedAttr,
       "true",
@@ -386,25 +344,24 @@ test("destroy() removes the click listener and cancels any pending reset timer",
 
     await session.page.click("[data-contact-email]");
 
-    const afterDestroyClick = await session.page.evaluate(async () => ({
+    const afterDestroyTelemetry = await session.page.evaluate(async () => ({
       defaultPrevented: window.__afterDestroyDefaultPrevented,
       clipboardText: await navigator.clipboard.readText(),
-      copiedAttr: document.querySelector("[data-contact-email]")?.getAttribute("data-copied"),
-      statusText: document.querySelector("[data-copy-status]")?.textContent ?? null,
     }));
+    const afterDestroyState = await readContactState(session.page);
 
     assert.equal(
-      afterDestroyClick.defaultPrevented,
+      afterDestroyTelemetry.defaultPrevented,
       false,
       "destroyed controller must not intercept clicks"
     );
     assert.equal(
-      afterDestroyClick.clipboardText,
+      afterDestroyTelemetry.clipboardText,
       "after-destroy",
       "destroyed controller must not write to clipboard on click"
     );
-    assert.equal(afterDestroyClick.copiedAttr, null);
-    assert.equal(afterDestroyClick.statusText, "");
+    assert.equal(afterDestroyState.copiedAttr, null);
+    assert.equal(afterDestroyState.statusText, "");
 
     const missingRootResult = await session.page.evaluate(async () => {
       const { initCopyEmail } = await import("/scripts/main.js");
