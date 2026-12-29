@@ -1,14 +1,16 @@
 import {
   formatCents,
-  formatMonthLabel,
   parseDollarsToCents,
 } from "./state.js";
+import {
+  bindMonthSwitcherClick,
+  escapeHtml,
+  getStatusPresentation,
+  renderMonthSwitcherHtml,
+} from "./view-utils.js";
 
-const STATUS_LABELS = Object.freeze({
-  sage: "On track",
-  amber: "Nearing limit",
-  terracotta: "Overspent",
-});
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
 function formatInputDollars(cents) {
   const safe = Math.max(0, Math.trunc(cents));
@@ -17,12 +19,23 @@ function formatInputDollars(cents) {
   return `${dollars}.${rem}`;
 }
 
-function escapeHtml(value) {
-  return String(value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+function getVisibleFocusables(root) {
+  return [...root.querySelectorAll(FOCUSABLE_SELECTOR)].filter((el) => !el.closest("[hidden]"));
+}
+
+function describePanelFocusTarget(el) {
+  if (!el || el.nodeType !== 1) {
+    return null;
+  }
+  const limitCategory = el.getAttribute("data-limit-input");
+  if (limitCategory) {
+    return `[data-limit-input="${limitCategory}"]`;
+  }
+  const month = el.getAttribute("data-month-btn");
+  if (month) {
+    return `[data-month-btn="${month}"]`;
+  }
+  return null;
 }
 
 function renderBudgetHtml(store) {
@@ -30,23 +43,19 @@ function renderBudgetHtml(store) {
   const activeMonth = store.getActiveMonth();
   const budget = store.getMonthBudget(activeMonth);
 
-  const monthButtonsHtml = months
-    .map((month) => {
-      const isActive = month === activeMonth;
-      return `<button
-        type="button"
-        class="budget-month-btn"
-        data-month-btn="${escapeHtml(month)}"
-        aria-pressed="${isActive ? "true" : "false"}"
-      >${escapeHtml(formatMonthLabel(month))}</button>`;
-    })
-    .join("");
+  const monthSwitcherHtml = renderMonthSwitcherHtml({
+    months,
+    activeMonth,
+    ariaLabel: "Select budget month",
+    switcherAttr: "data-month-switcher",
+    buttonAttr: "data-month-btn",
+  });
 
   const groupsHtml = budget.groups
     .map((group) => {
       const rowsHtml = group.categories
         .map((cat) => {
-          const statusLabel = STATUS_LABELS[cat.status] ?? "On track";
+          const { tone, label: statusLabel } = getStatusPresentation(cat.status);
           const rolloverClass =
             cat.rolloverCents > 0
               ? "budget-val-positive"
@@ -54,9 +63,9 @@ function renderBudgetHtml(store) {
                 ? "budget-val-negative"
                 : "budget-val-neutral";
           const remainingClass =
-            cat.status === "terracotta"
+            cat.status === "overspent"
               ? "budget-val-negative"
-              : cat.status === "amber"
+              : cat.status === "warning"
                 ? "budget-val-warning"
                 : "budget-val-positive";
 
@@ -65,7 +74,7 @@ function renderBudgetHtml(store) {
               <div class="budget-category-title-wrap">
                 <h4 class="budget-category-name">${escapeHtml(cat.name)}</h4>
                 <span
-                  class="budget-status-badge budget-status-${cat.status}"
+                  class="budget-status-badge budget-status-${tone}"
                   data-status-badge="${cat.status}"
                 >${statusLabel}</span>
               </div>
@@ -123,7 +132,7 @@ function renderBudgetHtml(store) {
               aria-valuenow="${cat.progressPercent}"
             >
               <div
-                class="budget-progress-fill budget-progress-fill-${cat.status}"
+                class="budget-progress-fill budget-progress-fill-${tone}"
                 style="width: ${cat.progressPercent}%"
               ></div>
             </div>
@@ -153,9 +162,7 @@ function renderBudgetHtml(store) {
           Edit any monthly limit inline to recalculate remaining totals and downstream month rollovers.
         </p>
       </div>
-      <div class="budget-month-switcher" role="group" aria-label="Select budget month" data-month-switcher>
-        ${monthButtonsHtml}
-      </div>
+      ${monthSwitcherHtml}
     </div>
 
     <div class="budget-summary-grid" data-budget-summary>
@@ -186,23 +193,33 @@ export function mountBudgetView(panel, store) {
     return { destroy() {} };
   }
 
-  let pendingFocusCategoryId = null;
+  let pendingFocus = null;
 
   const render = () => {
-    panel.innerHTML = renderBudgetHtml(store);
-    if (pendingFocusCategoryId) {
-      const input = panel.querySelector(`[data-limit-input="${pendingFocusCategoryId}"]`);
-      pendingFocusCategoryId = null;
-      if (input) {
-        input.focus();
+    let targetFocus = pendingFocus;
+    pendingFocus = null;
+
+    if (!targetFocus && document.activeElement && panel.contains(document.activeElement)) {
+      const selector = describePanelFocusTarget(document.activeElement);
+      if (selector) {
+        targetFocus = { selector };
       }
+    }
+
+    panel.innerHTML = renderBudgetHtml(store);
+
+    if (targetFocus?.selector) {
+      const nextEl = panel.querySelector(targetFocus.selector);
+      nextEl?.focus();
+    } else if (targetFocus?.element && document.contains(targetFocus.element)) {
+      targetFocus.element.focus();
     }
   };
 
-  const commitLimitInput = (input, { restoreFocus = false } = {}) => {
+  const commitLimitInput = (input, { nextFocus = null } = {}) => {
     const categoryId = input.getAttribute("data-limit-input");
     if (!categoryId) {
-      return;
+      return false;
     }
     const parsedCents = parseDollarsToCents(input.value);
     const activeMonth = store.getActiveMonth();
@@ -215,28 +232,38 @@ export function mountBudgetView(panel, store) {
       if (currentCat) {
         input.value = formatInputDollars(currentCat.limitCents);
       }
-      return;
+      return false;
     }
 
     if (currentCat && parsedCents === currentCat.limitCents) {
       input.value = formatInputDollars(currentCat.limitCents);
-      return;
+      return false;
     }
 
-    if (restoreFocus) {
-      pendingFocusCategoryId = categoryId;
+    if (nextFocus) {
+      pendingFocus = nextFocus;
     }
-    store.setCategoryLimit(activeMonth, categoryId, parsedCents);
+    return store.setCategoryLimit(activeMonth, categoryId, parsedCents);
   };
 
-  const onClick = (event) => {
-    const monthBtn = event.target.closest("[data-month-btn]");
-    if (monthBtn && panel.contains(monthBtn)) {
-      const month = monthBtn.getAttribute("data-month-btn");
-      if (month) {
-        store.setActiveMonth(month);
+  const resolveTabTarget = (input, shiftKey) => {
+    const delta = shiftKey ? -1 : 1;
+    const panelFocusables = getVisibleFocusables(panel);
+    const panelIndex = panelFocusables.indexOf(input);
+    const nextPanelEl = panelIndex >= 0 ? panelFocusables[panelIndex + delta] : null;
+    if (nextPanelEl) {
+      const selector = describePanelFocusTarget(nextPanelEl);
+      if (selector) {
+        return { selector };
       }
     }
+    const docFocusables = getVisibleFocusables(document);
+    const docIndex = docFocusables.indexOf(input);
+    const nextDocEl = docIndex >= 0 ? docFocusables[docIndex + delta] : null;
+    if (nextDocEl && !panel.contains(nextDocEl)) {
+      return { element: nextDocEl };
+    }
+    return null;
   };
 
   const onChange = (event) => {
@@ -253,7 +280,16 @@ export function mountBudgetView(panel, store) {
     }
     if (event.key === "Enter") {
       event.preventDefault();
-      commitLimitInput(input, { restoreFocus: true });
+      const categoryId = input.getAttribute("data-limit-input");
+      commitLimitInput(input, {
+        nextFocus: categoryId ? { selector: `[data-limit-input="${categoryId}"]` } : null,
+      });
+    } else if (event.key === "Tab") {
+      const nextFocus = resolveTabTarget(input, event.shiftKey);
+      const changed = commitLimitInput(input, { nextFocus });
+      if (changed && nextFocus) {
+        event.preventDefault();
+      }
     } else if (event.key === "Escape") {
       const categoryId = input.getAttribute("data-limit-input");
       const currentCat = store
@@ -267,7 +303,7 @@ export function mountBudgetView(panel, store) {
     }
   };
 
-  panel.addEventListener("click", onClick);
+  const unbindMonthClicks = bindMonthSwitcherClick(panel, store, "data-month-btn");
   panel.addEventListener("change", onChange);
   panel.addEventListener("keydown", onKeyDown);
 
@@ -277,7 +313,7 @@ export function mountBudgetView(panel, store) {
   return {
     destroy() {
       unsubscribe();
-      panel.removeEventListener("click", onClick);
+      unbindMonthClicks();
       panel.removeEventListener("change", onChange);
       panel.removeEventListener("keydown", onKeyDown);
     },

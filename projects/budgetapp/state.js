@@ -41,15 +41,15 @@ export function formatMonthLabel(month) {
 
 function classifyStatus(spentCents, availableCents, remainingCents) {
   if (remainingCents < 0) {
-    return "terracotta";
+    return "overspent";
   }
   if (availableCents === 0) {
-    return spentCents > 0 ? "terracotta" : "sage";
+    return spentCents > 0 ? "overspent" : "healthy";
   }
   if (spentCents * 100 >= availableCents * 80) {
-    return "amber";
+    return "warning";
   }
-  return "sage";
+  return "healthy";
 }
 
 function computeProgressPercent(spentCents, availableCents) {
@@ -158,13 +158,16 @@ export function computeBudgetRollovers(state) {
   return byMonth;
 }
 
-export function computeAccountBalances(state) {
+export function computeAccountBalances(state, throughMonth = null) {
   const balances = new Map();
   for (const account of state.accounts) {
     balances.set(account.id, Math.trunc(account.openingBalanceCents));
   }
 
   for (const tx of state.transactions) {
+    if (throughMonth && tx.month > throughMonth) {
+      continue;
+    }
     const amount = Math.trunc(tx.amountCents);
     if (tx.type === "income") {
       balances.set(tx.accountId, (balances.get(tx.accountId) ?? 0) + amount);
@@ -322,8 +325,8 @@ export function createBudgetStore({
       return all[month] ?? null;
     },
 
-    getAccountBalances() {
-      return computeAccountBalances(state);
+    getAccountBalances(throughMonth = null) {
+      return computeAccountBalances(state, throughMonth);
     },
 
     setCategoryLimit(month, categoryId, limitCents) {

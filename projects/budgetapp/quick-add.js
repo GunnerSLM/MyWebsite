@@ -1,18 +1,11 @@
 import { parseDollarsToCents } from "./state.js";
+import { escapeHtml } from "./view-utils.js";
 
 const TYPE_SUBMIT_LABELS = Object.freeze({
   expense: "Add Expense",
   income: "Add Income",
   transfer: "Add Transfer",
 });
-
-function escapeHtml(value) {
-  return String(value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 function isEditableElement(el) {
   if (!el || el.nodeType !== 1) {

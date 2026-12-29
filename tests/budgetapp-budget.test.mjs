@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { createPosterHarness } from "./helpers/poster-harness.mjs";
+import { contrastRatio } from "./helpers/contrast.mjs";
 
 let harness;
 
@@ -12,32 +13,6 @@ test.before(async () => {
 test.after(async () => {
   await harness?.close();
 });
-
-function parseRgb(cssColor) {
-  const match = cssColor.match(
-    /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i
-  );
-  assert.ok(match, `expected computed rgb()/rgba() color, got "${cssColor}"`);
-  const alpha = match[4] === undefined ? 1 : Number(match[4]);
-  assert.equal(alpha, 1, `expected opaque computed color for contrast calculation, got "${cssColor}"`);
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
-}
-
-function relativeLuminance(rgb) {
-  const [r, g, b] = rgb.map((value) => {
-    const channel = value / 255;
-    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrastRatio(fgCss, bgCss) {
-  const l1 = relativeLuminance(parseRgb(fgCss));
-  const l2 = relativeLuminance(parseRgb(bgCss));
-  const lighter = Math.max(l1, l2);
-  const darker = Math.min(l1, l2);
-  return (lighter + 0.05) / (darker + 0.05);
-}
 
 test("Budget tab displays 3-month switcher, grouped categories, rollovers, and sage/amber/terracotta progress bars", async () => {
   const session = await harness.openPoster({
@@ -95,16 +70,16 @@ test("Budget tab displays 3-month switcher, grouped categories, rollovers, and s
     assert.equal(initial.groceries.rollover, "+$30.00");
     assert.equal(initial.groceries.spent, "$485.00");
     assert.equal(initial.groceries.remaining, "$95.00");
-    assert.equal(initial.groceries.status, "amber");
+    assert.equal(initial.groceries.status, "warning");
     assert.match(initial.groceries.tabularRemaining, /tabular-nums/);
 
     assert.equal(initial.dining.rollover, "-$35.00");
     assert.equal(initial.dining.spent, "$245.00");
     assert.equal(initial.dining.remaining, "-$40.00");
-    assert.equal(initial.dining.status, "terracotta");
+    assert.equal(initial.dining.status, "overspent");
 
     assert.equal(initial.transit.rollover, "+$35.00");
-    assert.equal(initial.transit.status, "sage");
+    assert.equal(initial.transit.status, "healthy");
 
     // Switching to January 2025 shows $0.00 rollovers and January spent amounts
     await session.page.locator('[data-month-btn="2025-01"]').click();
@@ -177,11 +152,11 @@ test("editing a category monthly limit inline recalculates remaining, status, to
 
     assert.equal(afterJan.limitValue, "300.00");
     assert.equal(afterJan.remaining, "$35.00");
-    assert.equal(afterJan.status, "amber");
+    assert.equal(afterJan.status, "warning");
     assert.equal(afterJan.lifestyleLimit, "$420.00");
     assert.notEqual(afterJan.monthLimit, beforeJan.monthLimit);
 
-    // Downstream March Dining Out rollover updates from -$35.00 to +$25.00 and flips terracotta -> amber
+    // Downstream March Dining Out rollover updates from -$35.00 to +$25.00 and flips overspent -> warning
     await session.page.locator('[data-month-btn="2025-03"]').click();
     const afterMar = await session.page.evaluate(() => {
       const row = document.querySelector('[data-category-row="dining"]');
@@ -193,7 +168,7 @@ test("editing a category monthly limit inline recalculates remaining, status, to
     });
     assert.equal(afterMar.rollover, "+$25.00");
     assert.equal(afterMar.remaining, "$20.00");
-    assert.equal(afterMar.status, "amber");
+    assert.equal(afterMar.status, "warning");
 
     // Reloading persists the edited January limit and downstream March rollover
     await session.page.reload({ waitUntil: "load" });
@@ -209,7 +184,7 @@ test("editing a category monthly limit inline recalculates remaining, status, to
     });
     assert.equal(afterReloadMar.rollover, "+$25.00");
     assert.equal(afterReloadMar.remaining, "$20.00");
-    assert.equal(afterReloadMar.status, "amber");
+    assert.equal(afterReloadMar.status, "warning");
 
     // Clicking Reset Demo immediately restores original seeded dataset
     await session.page.locator("[data-reset-demo]").click();
@@ -223,7 +198,7 @@ test("editing a category monthly limit inline recalculates remaining, status, to
     });
     assert.equal(afterResetMar.rollover, "-$35.00");
     assert.equal(afterResetMar.remaining, "-$40.00");
-    assert.equal(afterResetMar.status, "terracotta");
+    assert.equal(afterResetMar.status, "overspent");
   } finally {
     await session.close();
   }
@@ -253,7 +228,7 @@ test("Budget tab meets WCAG AA contrast in light and dark themes with zero horiz
             summaryCard.querySelector(".budget-summary-value")
           ).color;
 
-          const statusBadges = ["sage", "amber", "terracotta"].map((status) => {
+          const statusBadges = ["healthy", "warning", "overspent"].map((status) => {
             const el = document.querySelector(`[data-status-badge="${status}"]`);
             return {
               status,
@@ -321,5 +296,90 @@ test("Budget tab meets WCAG AA contrast in light and dark themes with zero horiz
     } finally {
       await session.close();
     }
+  }
+});
+
+test("inline limit edit commits on Tab and Shift+Tab while preserving keyboard focus on adjacent controls", async () => {
+  const session = await harness.openPoster({
+    viewport: "desktopWide",
+    reducedMotion: true,
+    entry: "projects/budgetapp/",
+  });
+
+  try {
+    await session.page.locator("#tab-budget").click();
+
+    const groceriesInput = session.page.locator('#panel-budget [data-limit-input="groceries"]');
+    await groceriesInput.focus();
+    await groceriesInput.fill("600");
+    await session.page.keyboard.press("Tab");
+
+    const afterTab = await session.page.evaluate(() => ({
+      groceriesValue: document.querySelector('#panel-budget [data-limit-input="groceries"]')?.value,
+      groceriesRemaining: document
+        .querySelector('[data-category-row="groceries"] [data-category-remaining]')
+        ?.textContent.trim(),
+      activeTag: document.activeElement?.tagName.toLowerCase(),
+      activeLimitInput: document.activeElement?.getAttribute("data-limit-input"),
+    }));
+
+    assert.equal(afterTab.groceriesValue, "600.00", "Tab commits the edited groceries limit");
+    assert.equal(afterTab.groceriesRemaining, "$145.00", "remaining total recalculates on Tab");
+    assert.notEqual(afterTab.activeTag, "body", "focus must not drop to document.body on Tab");
+    assert.equal(
+      afterTab.activeLimitInput,
+      "transit",
+      "Tab moves focus to the next focusable control (transit limit input)"
+    );
+
+    // Edit transit limit and press Shift+Tab -> commits and moves focus back to groceries
+    await session.page.locator('#panel-budget [data-limit-input="transit"]').fill("200");
+    await session.page.keyboard.press("Shift+Tab");
+
+    const afterShiftTab = await session.page.evaluate(() => ({
+      transitValue: document.querySelector('#panel-budget [data-limit-input="transit"]')?.value,
+      activeLimitInput: document.activeElement?.getAttribute("data-limit-input"),
+    }));
+    assert.equal(afterShiftTab.transitValue, "200.00", "Shift+Tab commits the edited transit limit");
+    assert.equal(
+      afterShiftTab.activeLimitInput,
+      "groceries",
+      "Shift+Tab moves focus to the previous focusable control (groceries limit input)"
+    );
+  } finally {
+    await session.close();
+  }
+});
+
+test("Budget demo falls back gracefully to seeded state when localStorage contains corrupted JSON", async () => {
+  const session = await harness.openPoster({
+    viewport: "desktopWide",
+    reducedMotion: true,
+    entry: "projects/budgetapp/",
+  });
+
+  try {
+    await session.page.evaluate(() => {
+      window.localStorage.setItem("budgetapp-demo-state-v1", "{corrupted-json");
+    });
+
+    await session.page.reload({ waitUntil: "load" });
+    await session.page.locator("#tab-budget").click();
+
+    const recovered = await session.page.evaluate(() => ({
+      activeMonthPressed: document
+        .querySelector('#panel-budget [data-month-btn="2025-03"]')
+        ?.getAttribute("aria-pressed"),
+      groceriesLimit: document.querySelector('#panel-budget [data-limit-input="groceries"]')?.value,
+      groceriesRollover: document
+        .querySelector('[data-category-row="groceries"] [data-category-rollover]')
+        ?.textContent.trim(),
+    }));
+
+    assert.equal(recovered.activeMonthPressed, "true", "recovers default March 2025 active month");
+    assert.equal(recovered.groceriesLimit, "550.00", "recovers seeded groceries limit");
+    assert.equal(recovered.groceriesRollover, "+$30.00", "recovers seeded rollover calculation");
+  } finally {
+    await session.close();
   }
 });

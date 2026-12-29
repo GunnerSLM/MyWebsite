@@ -1,24 +1,17 @@
-import { formatCents, formatMonthLabel } from "./state.js";
-
-const STATUS_LABELS = Object.freeze({
-  sage: "On track",
-  amber: "Nearing limit",
-  terracotta: "Overspent",
-});
-
-function escapeHtml(value) {
-  return String(value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
+import { computeAccountBalances, formatCents, formatMonthLabel } from "./state.js";
+import {
+  BUDGET_STATUSES,
+  bindMonthSwitcherClick,
+  escapeHtml,
+  getStatusPresentation,
+  renderMonthSwitcherHtml,
+} from "./view-utils.js";
 
 function computeOverviewSnapshot(store) {
   const state = store.getState();
   const activeMonth = store.getActiveMonth();
   const budget = store.getMonthBudget(activeMonth);
-  const accounts = store.getAccountBalances();
+  const accounts = computeAccountBalances(state, activeMonth);
 
   const netBalanceCents = accounts.reduce((sum, account) => sum + account.balanceCents, 0);
   const monthlyIncomeCents = state.transactions
@@ -43,19 +36,21 @@ function computeOverviewSnapshot(store) {
         })
     : [];
 
-  const statusTotals = { sage: 0, amber: 0, terracotta: 0 };
+  const statusTotals = Object.fromEntries(BUDGET_STATUSES.map((status) => [status, 0]));
   for (const cat of categories) {
     if (cat.status in statusTotals) {
       statusTotals[cat.status] += cat.spentCents;
     }
   }
 
-  const statusSegments = ["sage", "amber", "terracotta"].map((status) => {
+  const statusSegments = BUDGET_STATUSES.map((status) => {
     const cents = statusTotals[status];
     const percent = monthlySpentCents > 0 ? (cents * 100) / monthlySpentCents : 0;
+    const { tone, label } = getStatusPresentation(status);
     return {
       status,
-      label: STATUS_LABELS[status],
+      tone,
+      label,
       cents,
       percent,
     };
@@ -78,17 +73,13 @@ function computeOverviewSnapshot(store) {
 function renderOverviewHtml(store) {
   const snapshot = computeOverviewSnapshot(store);
 
-  const monthButtonsHtml = snapshot.months
-    .map((month) => {
-      const isActive = month === snapshot.activeMonth;
-      return `<button
-        type="button"
-        class="budget-month-btn"
-        data-overview-month-btn="${escapeHtml(month)}"
-        aria-pressed="${isActive ? "true" : "false"}"
-      >${escapeHtml(formatMonthLabel(month))}</button>`;
-    })
-    .join("");
+  const monthSwitcherHtml = renderMonthSwitcherHtml({
+    months: snapshot.months,
+    activeMonth: snapshot.activeMonth,
+    ariaLabel: "Select overview month",
+    switcherAttr: "data-overview-month-switcher",
+    buttonAttr: "data-overview-month-btn",
+  });
 
   const netBalanceTone =
     snapshot.netBalanceCents < 0 ? "budget-val-negative" : "budget-val-positive";
@@ -103,7 +94,7 @@ function renderOverviewHtml(store) {
     .filter((seg) => seg.cents > 0)
     .map(
       (seg) => `<div
-        class="overview-segmented-slice budget-progress-fill-${seg.status}"
+        class="overview-segmented-slice budget-progress-fill-${seg.tone}"
         data-breakdown-segment="${seg.status}"
         style="width: ${seg.percent.toFixed(2)}%"
       ></div>`
@@ -113,7 +104,7 @@ function renderOverviewHtml(store) {
   const legendHtml = snapshot.statusSegments
     .map(
       (seg) => `<span class="overview-legend-item">
-        <span class="overview-legend-dot budget-progress-fill-${seg.status}" aria-hidden="true"></span>
+        <span class="overview-legend-dot budget-progress-fill-${seg.tone}" aria-hidden="true"></span>
         <span>${escapeHtml(seg.label)}</span>
         <strong class="tabular-nums">${escapeHtml(formatCents(seg.cents))}</strong>
       </span>`
@@ -122,7 +113,7 @@ function renderOverviewHtml(store) {
 
   const breakdownRowsHtml = snapshot.categories
     .map((cat) => {
-      const statusLabel = STATUS_LABELS[cat.status] ?? "On track";
+      const { tone, label: statusLabel } = getStatusPresentation(cat.status);
       const barWidth = Math.max(0, Math.min(100, cat.sharePercent));
       return `<li
         class="overview-breakdown-row"
@@ -133,7 +124,7 @@ function renderOverviewHtml(store) {
           <div class="overview-breakdown-title-wrap">
             <span class="overview-breakdown-name" data-breakdown-name>${escapeHtml(cat.name)}</span>
             <span
-              class="budget-status-badge budget-status-${cat.status}"
+              class="budget-status-badge budget-status-${tone}"
               data-breakdown-status
             >${statusLabel}</span>
           </div>
@@ -151,7 +142,7 @@ function renderOverviewHtml(store) {
           aria-valuenow="${Math.round(barWidth)}"
         >
           <div
-            class="overview-breakdown-fill budget-progress-fill-${cat.status}"
+            class="overview-breakdown-fill budget-progress-fill-${tone}"
             data-breakdown-bar
             style="width: ${barWidth.toFixed(2)}%"
           ></div>
@@ -168,9 +159,7 @@ function renderOverviewHtml(store) {
           Household cashflow snapshot for ${escapeHtml(formatMonthLabel(snapshot.activeMonth))}.
         </p>
       </div>
-      <div class="budget-month-switcher" role="group" aria-label="Select overview month" data-overview-month-switcher>
-        ${monthButtonsHtml}
-      </div>
+      ${monthSwitcherHtml}
     </div>
 
     <div class="overview-kpi-grid" data-overview-kpis>
@@ -227,24 +216,14 @@ export function mountOverviewView(panel, store) {
     panel.innerHTML = renderOverviewHtml(store);
   };
 
-  const onClick = (event) => {
-    const monthBtn = event.target.closest("[data-overview-month-btn]");
-    if (monthBtn && panel.contains(monthBtn)) {
-      const month = monthBtn.getAttribute("data-overview-month-btn");
-      if (month) {
-        store.setActiveMonth(month);
-      }
-    }
-  };
-
-  panel.addEventListener("click", onClick);
+  const unbindMonthClicks = bindMonthSwitcherClick(panel, store, "data-overview-month-btn");
   const unsubscribe = store.subscribe(render);
   render();
 
   return {
     destroy() {
       unsubscribe();
-      panel.removeEventListener("click", onClick);
+      unbindMonthClicks();
     },
   };
 }

@@ -3,20 +3,13 @@ import {
   formatCents,
   formatMonthLabel,
 } from "./state.js";
+import { escapeHtml } from "./view-utils.js";
 
 const ACCOUNT_TYPE_LABELS = Object.freeze({
   checking: "Checking",
   savings: "Savings",
   credit: "Credit Card",
 });
-
-function escapeHtml(value) {
-  return String(value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 function renderBalancesHtml(accounts) {
   return accounts

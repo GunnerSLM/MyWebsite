@@ -2,36 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { createPosterHarness, VIEWPORT_PRESETS } from "./helpers/poster-harness.mjs";
-
-function parseRgb(cssColor) {
-  const match = cssColor.match(
-    /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i
-  );
-  assert.ok(match, `expected computed rgb()/rgba() color, got "${cssColor}"`);
-  const alpha = match[4] === undefined ? 1 : Number(match[4]);
-  assert.equal(
-    alpha,
-    1,
-    `expected opaque computed color for contrast calculation, got "${cssColor}"`
-  );
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
-}
-
-function relativeLuminance(rgb) {
-  const [r, g, b] = rgb.map((value) => {
-    const channel = value / 255;
-    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrastRatio(fgCss, bgCss) {
-  const l1 = relativeLuminance(parseRgb(fgCss));
-  const l2 = relativeLuminance(parseRgb(bgCss));
-  const lighter = Math.max(l1, l2);
-  const darker = Math.min(l1, l2);
-  return (lighter + 0.05) / (darker + 0.05);
-}
+import { contrastRatio } from "./helpers/contrast.mjs";
 
 let harness;
 
@@ -104,10 +75,20 @@ test("Overview tab displays four live KPI summaries in tabular numerals and sync
     assert.equal(mar.remainingToBudget.value, "$2,300.00");
     assert.match(mar.remainingToBudget.fontVariantNumeric, /tabular-nums/);
 
-    // Switch to February 2025 from Overview
+    // Switch to January 2025 from Overview: Net Balance reflects cumulative balances through January
+    await session.page.locator('#panel-overview [data-overview-month-btn="2025-01"]').click();
+    const jan = await readOverviewKpis();
+    assert.equal(jan.monthButtons[0].pressed, "true");
+    assert.equal(jan.netBalance.value, "$11,900.00");
+    assert.equal(jan.monthlySpent.value, "$2,810.00");
+    assert.equal(jan.monthlyIncome.value, "$5,300.00");
+    assert.equal(jan.remainingToBudget.value, "$2,300.00");
+
+    // Switch to February 2025 from Overview: Net Balance reflects cumulative balances through February
     await session.page.locator('#panel-overview [data-overview-month-btn="2025-02"]').click();
     const feb = await readOverviewKpis();
     assert.equal(feb.monthButtons[1].pressed, "true");
+    assert.equal(feb.netBalance.value, "$14,190.00");
     assert.equal(feb.monthlySpent.value, "$3,010.00");
     assert.equal(feb.monthlyIncome.value, "$5,300.00");
     assert.equal(feb.remainingToBudget.value, "$2,300.00");
@@ -133,6 +114,7 @@ test("Overview tab displays four live KPI summaries in tabular numerals and sync
     await session.page.locator("[data-reset-demo]").click();
     const afterReset = await readOverviewKpis();
     assert.equal(afterReset.monthButtons[2].pressed, "true");
+    assert.equal(afterReset.netBalance.value, "$16,738.00");
     assert.equal(afterReset.monthlySpent.value, "$2,752.00");
     assert.equal(afterReset.remainingToBudget.value, "$2,300.00");
   } finally {
@@ -193,16 +175,16 @@ test("Overview tab renders a live visual spending-by-category breakdown using Bu
     assert.equal(mar.rows[1].amount, "$485.00");
     assert.equal(mar.rows[1].share, "17.6%");
     assert.equal(mar.rows[2].amount, "$245.00");
-    assert.equal(mar.rows[2].status, "terracotta");
+    assert.equal(mar.rows[2].status, "overspent");
 
-    // All three semantic palette statuses (sage, amber, terracotta) are present with distinct bar colors
+    // All three semantic domain statuses (healthy, warning, overspent) are present with distinct bar colors
     const statusesPresent = new Set(mar.rows.map((r) => r.status));
-    assert.deepEqual(statusesPresent, new Set(["sage", "amber", "terracotta"]));
+    assert.deepEqual(statusesPresent, new Set(["healthy", "warning", "overspent"]));
     const barColorByStatus = new Map(mar.rows.map((r) => [r.status, r.barColor]));
     assert.equal(
       new Set(barColorByStatus.values()).size,
       3,
-      "sage, amber, and terracotta bars must render distinct semantic palette colors"
+      "healthy, warning, and overspent bars must render distinct semantic palette colors"
     );
 
     // Visual bars are proportional (highest-spend category has wider bar than lower-spend categories)
@@ -223,7 +205,7 @@ test("Overview tab renders a live visual spending-by-category breakdown using Bu
     const febGroceries = feb.rows.find((r) => r.id === "groceries");
     assert.equal(febGroceries.amount, "$580.00");
 
-    // Editing January Dining Out limit in Budget tab flips March Dining Out in Overview from terracotta -> amber
+    // Editing January Dining Out limit in Budget tab flips March Dining Out in Overview from overspent -> warning
     await session.page.locator("#tab-budget").click();
     await session.page.locator('#panel-budget [data-month-btn="2025-01"]').click();
     const diningInput = session.page.locator('#panel-budget [data-limit-input="dining"]');
@@ -236,15 +218,15 @@ test("Overview tab renders a live visual spending-by-category breakdown using Bu
     const diningAfterEdit = marAfterEdit.rows.find((r) => r.id === "dining");
     assert.equal(
       diningAfterEdit.status,
-      "amber",
-      "expected March Dining Out breakdown status to update live to amber after January limit increase"
+      "warning",
+      "expected March Dining Out breakdown status to update live to warning after January limit increase"
     );
 
-    // Reset Demo restores original March Dining Out terracotta status
+    // Reset Demo restores original March Dining Out overspent status
     await session.page.locator("[data-reset-demo]").click();
     const marAfterReset = await readBreakdown();
     const diningAfterReset = marAfterReset.rows.find((r) => r.id === "dining");
-    assert.equal(diningAfterReset.status, "terracotta");
+    assert.equal(diningAfterReset.status, "overspent");
   } finally {
     await session.close();
   }
