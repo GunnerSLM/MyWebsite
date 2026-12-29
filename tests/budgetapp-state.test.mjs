@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   createBudgetStore,
+  filterTransactions,
   formatCents,
   parseDollarsToCents,
 } from "../projects/budgetapp/state.js";
@@ -171,4 +172,186 @@ test("state persists to storage across store instances, falls back gracefully wh
       .find((c) => c.id === "transit").limitCents,
     16000
   );
+});
+
+test("addTransaction supports expense, income, and transfer and recalculates account balances, budgets, and downstream rollovers", () => {
+  const store = createBudgetStore({ storage: null });
+  const getBal = (id) => store.getAccountBalances().find((a) => a.id === id).balanceCents;
+  const getCat = (month, id) =>
+    store
+      .getMonthBudget(month)
+      .groups.flatMap((g) => g.categories)
+      .find((c) => c.id === id);
+
+  const initialChecking = getBal("checking");
+  const initialSavings = getBal("savings");
+  const initialCredit = getBal("credit");
+  const initialJanGroceriesSpent = getCat("2025-01", "groceries").spentCents;
+  const initialMarGroceriesRollover = getCat("2025-03", "groceries").rolloverCents;
+
+  // 1. Expense in January reduces credit balance, increases Jan groceries spent, and reduces Mar rollover by $50
+  const expense = store.addTransaction({
+    date: "2025-01-29",
+    type: "expense",
+    accountId: "credit",
+    categoryId: "groceries",
+    payee: "Green Valley Market",
+    notes: "Organic fruit box",
+    amountCents: 5000,
+  });
+  assert.ok(expense && expense.id, "expected created expense transaction");
+  assert.equal(expense.month, "2025-01");
+  assert.equal(getBal("credit"), initialCredit - 5000);
+  assert.equal(getCat("2025-01", "groceries").spentCents, initialJanGroceriesSpent + 5000);
+  assert.equal(getCat("2025-03", "groceries").rolloverCents, initialMarGroceriesRollover - 5000);
+
+  // 2. Income increases checking balance without changing budget spent
+  const income = store.addTransaction({
+    date: "2025-03-26",
+    type: "income",
+    accountId: "checking",
+    payee: "Freelance Design",
+    notes: "Logo refresh",
+    amountCents: 40000,
+  });
+  assert.ok(income && income.id, "expected created income transaction");
+  assert.equal(income.categoryId, null);
+  assert.equal(getBal("checking"), initialChecking + 40000);
+
+  // 3. Transfer moves money between checking and savings without affecting budget spent
+  const transfer = store.addTransaction({
+    date: "2025-03-27",
+    type: "transfer",
+    accountId: "checking",
+    toAccountId: "savings",
+    payee: "Savings Top-Up",
+    notes: "Extra cushion",
+    amountCents: 25000,
+  });
+  assert.ok(transfer && transfer.id, "expected created transfer transaction");
+  assert.equal(transfer.categoryId, null);
+  assert.equal(getBal("checking"), initialChecking + 40000 - 25000);
+  assert.equal(getBal("savings"), initialSavings + 25000);
+
+  // 4. Rejects invalid inputs cleanly
+  assert.equal(
+    store.addTransaction({
+      date: "2025-03-27",
+      type: "expense",
+      accountId: "credit",
+      categoryId: "groceries",
+      payee: "   ",
+      amountCents: 1000,
+    }),
+    null,
+    "rejects blank payee"
+  );
+  assert.equal(
+    store.addTransaction({
+      date: "2025-03-27",
+      type: "expense",
+      accountId: "credit",
+      categoryId: "groceries",
+      payee: "Test",
+      amountCents: 0,
+    }),
+    null,
+    "rejects zero amount"
+  );
+  assert.equal(
+    store.addTransaction({
+      date: "2025-03-27",
+      type: "transfer",
+      accountId: "checking",
+      toAccountId: "checking",
+      payee: "Self Transfer",
+      amountCents: 1000,
+    }),
+    null,
+    "rejects transfer to same account"
+  );
+  assert.equal(
+    store.addTransaction({
+      date: "2024-12-15",
+      type: "expense",
+      accountId: "credit",
+      categoryId: "groceries",
+      payee: "Old Date",
+      amountCents: 1000,
+    }),
+    null,
+    "rejects date outside the 3 demo months"
+  );
+});
+
+test("updateTransactionCategory and deleteTransaction recalculate balances, budgets, downstream rollovers, and persist", () => {
+  const backing = new Map();
+  const mockStorage = {
+    getItem: (k) => (backing.has(k) ? backing.get(k) : null),
+    setItem: (k, v) => backing.set(k, String(v)),
+    removeItem: (k) => backing.delete(k),
+  };
+  const store = createBudgetStore({ storage: mockStorage });
+  const getBal = (id) => store.getAccountBalances().find((a) => a.id === id).balanceCents;
+  const getCat = (month, id) =>
+    store
+      .getMonthBudget(month)
+      .groups.flatMap((g) => g.categories)
+      .find((c) => c.id === id);
+
+  // tx-2025-01-04 is $145.00 in Jan dining on credit
+  const beforeCredit = getBal("credit");
+  const beforeMarDiningRollover = getCat("2025-03", "dining").rolloverCents;
+  const beforeMarHomeRollover = getCat("2025-03", "home").rolloverCents;
+
+  assert.equal(store.updateTransactionCategory("tx-2025-01-04", "home"), true);
+  assert.equal(getBal("credit"), beforeCredit, "reassignment does not alter account balance");
+  assert.equal(getCat("2025-03", "dining").rolloverCents, beforeMarDiningRollover + 14500);
+  assert.equal(getCat("2025-03", "home").rolloverCents, beforeMarHomeRollover - 14500);
+
+  // Cannot reassign category on income/transfer
+  assert.equal(store.updateTransactionCategory("tx-2025-01-01", "home"), false);
+  assert.equal(store.updateTransactionCategory("tx-2025-01-06", "home"), false);
+
+  // Deleting tx-2025-01-04 ($145.00 on credit in Jan home) restores credit balance and Mar home rollover
+  assert.equal(store.deleteTransaction("tx-2025-01-04"), true);
+  assert.equal(getBal("credit"), beforeCredit + 14500);
+  assert.equal(getCat("2025-03", "home").rolloverCents, beforeMarHomeRollover);
+  assert.equal(store.deleteTransaction("tx-2025-01-04"), false, "deleting missing tx returns false");
+
+  // Reloading from storage preserves deletion
+  const reloaded = createBudgetStore({ storage: mockStorage });
+  assert.equal(
+    reloaded.getState().transactions.some((t) => t.id === "tx-2025-01-04"),
+    false
+  );
+});
+
+test("filterTransactions filters by query (payee or notes), account (including transfer destination), category, and month, sorted newest first", () => {
+  const store = createBudgetStore({ storage: null });
+  const txs = store.getState().transactions;
+
+  // Query by payee
+  const byPayee = filterTransactions(txs, { query: "trader joe" });
+  assert.equal(byPayee.length, 3);
+  assert.equal(byPayee[0].date, "2025-03-07", "sorted newest first");
+  assert.equal(byPayee[2].date, "2025-01-06");
+
+  // Query by notes
+  const byNotes = filterTransactions(txs, { query: "valentine" });
+  assert.equal(byNotes.length, 1);
+  assert.equal(byNotes[0].payee, "Osteria Luna");
+
+  // Filter by account includes transfers into savings
+  const savingsTxs = filterTransactions(txs, { accountId: "savings" });
+  assert.equal(savingsTxs.length, 2);
+  assert.ok(savingsTxs.every((t) => t.type === "transfer" && t.toAccountId === "savings"));
+
+  // Combined month + category filter
+  const febDining = filterTransactions(txs, { month: "2025-02", categoryId: "dining" });
+  assert.equal(febDining.length, 2);
+
+  // Non-matching query returns empty array
+  const empty = filterTransactions(txs, { query: "nonexistent-merchant-xyz" });
+  assert.deepEqual(empty, []);
 });

@@ -18,6 +18,10 @@
   --ba-accent-terracotta-soft: #fbece9;
   --ba-status-terracotta-text: #a33723;
   --ba-focus-ring: #3d7a5a;
+  --ba-btn-primary-bg: #2c5e44;
+  --ba-btn-primary-hover: #214a35;
+  --ba-btn-primary-text: #ffffff;
+  --ba-backdrop: color-mix(in srgb, var(--ba-text-ink) 48%, transparent);
   --ba-shadow-panel: 0 1px 2px color-mix(in srgb, var(--ba-text-ink) 6%, transparent);
 
   --ba-radius-sm: 0.5rem;
@@ -45,5 +49,9 @@
   --ba-accent-terracotta-soft: #36201c;
   --ba-status-terracotta-text: #f49987;
   --ba-focus-ring: #7ec49e;
+  --ba-btn-primary-bg: #6eb890;
+  --ba-btn-primary-hover: #83c9a3;
+  --ba-btn-primary-text: #161514;
+  --ba-backdrop: color-mix(in srgb, var(--ba-bg-canvas) 72%, transparent);
   --ba-shadow-panel: 0 1px 3px color-mix(in srgb, var(--ba-bg-canvas) 40%, transparent);
 }

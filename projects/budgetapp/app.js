@@ -1,5 +1,7 @@
 import { createBudgetStore } from "./state.js";
 import { mountBudgetView } from "./budget-view.js";
+import { mountTransactionsView } from "./transactions-view.js";
+import { mountQuickAdd } from "./quick-add.js";
 
 const THEME_STORAGE_KEY = "budgetapp-demo-theme";
 
@@ -99,16 +101,27 @@ export function initDemoShell(root = document) {
     tabKeyHandlers.set(tab, onKeyDown);
   }
 
+  const announce = (message) => {
+    if (statusRegion) {
+      statusRegion.textContent = message;
+    }
+  };
+
   const store = createBudgetStore();
   const budgetPanel = root.getElementById("panel-budget");
   const budgetView = mountBudgetView(budgetPanel, store);
+  const transactionsPanel = root.getElementById("panel-transactions");
+  const transactionsView = mountTransactionsView(transactionsPanel, store, {
+    onStatus: announce,
+  });
+  const quickAdd = mountQuickAdd(root, store, {
+    onStatus: announce,
+  });
 
   const onResetClick = () => {
     store.reset();
     root.dispatchEvent(new CustomEvent("budgetapp:reset", { bubbles: true }));
-    if (statusRegion) {
-      statusRegion.textContent = "Demo reset to initial state.";
-    }
+    announce("Demo reset to initial state.");
   };
 
   if (resetButton) {
@@ -119,6 +132,8 @@ export function initDemoShell(root = document) {
     store,
     destroy() {
       budgetView.destroy();
+      transactionsView.destroy();
+      quickAdd.destroy();
       if (themeToggle) {
         themeToggle.removeEventListener("click", onThemeToggle);
       }
