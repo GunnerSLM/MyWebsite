@@ -25,7 +25,9 @@ export async function startStaticServer({ rootDir, basePrefix = "/" }) {
       return;
     }
 
-    const relPath = pathname.slice(normalizedPrefix.length) || "index.html";
+    const rawRelPath = pathname.slice(normalizedPrefix.length);
+    const relPath =
+      !rawRelPath || rawRelPath.endsWith("/") ? `${rawRelPath}index.html` : rawRelPath;
     const filePath = path.resolve(resolvedRoot, relPath);
     if (filePath !== resolvedRoot && !filePath.startsWith(`${resolvedRoot}${path.sep}`)) {
       res.writeHead(403);
@@ -84,7 +86,7 @@ export async function crawlSiteAssets(baseUrl, { entry = "", basePrefix = "/" } 
     const body = await assetRes.text();
     assert.ok(body.trim().length > 0, `expected non-empty body for ${assetUrl.href}`);
 
-    if (ref.endsWith(".css")) {
+    if (assetUrl.pathname.endsWith(".css")) {
       const cssUrls = [...body.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/gi)]
         .map((m) => m[1].trim())
         .filter((u) => !/^(?:https?:|data:|#)/i.test(u));

@@ -70,6 +70,7 @@
   --frame-border-width: 4px;
   --project-border-width: 1.5px;
   --project-divider-width: 1px;
+  --project-single-max-width: 28rem;
   --portrait-max-height: 46dvh;
   --portrait-width-ideal: clamp(230px, 27vw, 390px);
   --contact-column-width: clamp(280px, 34vw, 460px);
