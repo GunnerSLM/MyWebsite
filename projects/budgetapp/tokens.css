@@ -10,6 +10,13 @@
   --ba-text-muted: #5c5750;
   --ba-accent-sage: #3d7a5a;
   --ba-accent-sage-soft: #eaf3ee;
+  --ba-status-sage-text: #2c5e44;
+  --ba-accent-amber: #c88a2e;
+  --ba-accent-amber-soft: #fdf4e5;
+  --ba-status-amber-text: #855206;
+  --ba-accent-terracotta: #c4513b;
+  --ba-accent-terracotta-soft: #fbece9;
+  --ba-status-terracotta-text: #a33723;
   --ba-focus-ring: #3d7a5a;
   --ba-shadow-panel: 0 1px 2px color-mix(in srgb, var(--ba-text-ink) 6%, transparent);
 
@@ -30,6 +37,13 @@
   --ba-text-muted: #9e988f;
   --ba-accent-sage: #5ca37d;
   --ba-accent-sage-soft: #1f3127;
+  --ba-status-sage-text: #8ed1ac;
+  --ba-accent-amber: #dca044;
+  --ba-accent-amber-soft: #332919;
+  --ba-status-amber-text: #f0be6e;
+  --ba-accent-terracotta: #de6e59;
+  --ba-accent-terracotta-soft: #36201c;
+  --ba-status-terracotta-text: #f49987;
   --ba-focus-ring: #7ec49e;
   --ba-shadow-panel: 0 1px 3px color-mix(in srgb, var(--ba-bg-canvas) 40%, transparent);
 }
