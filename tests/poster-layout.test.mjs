@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { createPosterHarness, VIEWPORT_PRESETS } from "./helpers/poster-harness.mjs";
+import { contrastRatio } from "./helpers/contrast.mjs";
 
 let harness;
 
@@ -30,14 +31,20 @@ test("Poster renders semantic landmarks, heading hierarchy, live region, static 
 
       const nameplateRole = document.querySelector(".zone-nameplate .nameplate-role")?.textContent.trim() ?? "";
       const portraitImg = document.querySelector(".zone-portrait img");
-      const projectLinks = [...document.querySelectorAll(".zone-projects .project-link")].map((link) => ({
-        href: link.getAttribute("href"),
-        target: link.getAttribute("target"),
-        rel: link.getAttribute("rel"),
-        title: link.querySelector("h3.project-title")?.textContent.trim() ?? "",
-        description: link.querySelector("p.project-description")?.textContent.trim() ?? "",
-        cueAriaHidden: link.querySelector(".project-external-cue")?.getAttribute("aria-hidden"),
-      }));
+      const projectLinks = [...document.querySelectorAll(".zone-projects .project-link")].map((link) => {
+        const cue = link.querySelector(".project-cue, .project-external-cue");
+        return {
+          href: link.getAttribute("href"),
+          target: link.getAttribute("target"),
+          rel: link.getAttribute("rel"),
+          title: link.querySelector("h3.project-title")?.textContent.trim() ?? "",
+          description: link.querySelector("p.project-description")?.textContent.trim() ?? "",
+          hasIcon: Boolean(link.querySelector("img, svg")),
+          cueText: cue?.textContent.trim() ?? "",
+          cueAriaHidden: cue?.getAttribute("aria-hidden"),
+          isInternalCue: Boolean(link.querySelector(".project-cue")),
+        };
+      });
 
       const contactGithub = footer?.querySelector('a[href="https://github.com/GunnerSLM"]');
       const contactEmail = footer?.querySelector('a[href^="mailto:"]');
@@ -96,10 +103,10 @@ test("Poster renders semantic landmarks, heading hierarchy, live region, static 
       ["Featured Projects", "About"],
       "expected <h2> headings for Featured Projects and About"
     );
-    assert.equal(
-      structure.h3s.length,
-      3,
-      "expected three static <h3> Project titles authored directly in HTML (ADR-0001)"
+    assert.deepEqual(
+      structure.h3s,
+      ["BudgetApp"],
+      "expected BudgetApp static <h3> Project title authored directly in HTML (ADR-0001)"
     );
     assert.ok(
       structure.nameplateRole.length > 0 && structure.nameplateRole.split(/\s+/).length <= 5,
@@ -112,16 +119,20 @@ test("Poster renders semantic landmarks, heading hierarchy, live region, static 
     assert.equal(structure.portrait.complete, true, "Portrait image should finish loading");
     assert.ok(structure.portrait.naturalWidth > 0, "Portrait image should render with non-zero intrinsic width");
 
-    assert.equal(structure.projectLinks.length, 3, "expected exactly three static Project links without JS");
-    for (const [index, project] of structure.projectLinks.entries()) {
-      assert.equal(project.href, "https://github.com/GunnerSLM", `Project ${index + 1} href`);
-      assert.equal(project.target, "_blank", `Project ${index + 1} should open in a new tab`);
-      assert.match(project.rel ?? "", /\bnoopener\b/, `Project ${index + 1} rel must include noopener`);
-      assert.match(project.rel ?? "", /\bnoreferrer\b/, `Project ${index + 1} rel must include noreferrer`);
-      assert.ok(project.title.length > 0, `Project ${index + 1} must have a title`);
-      assert.ok(project.description.length >= 30, `Project ${index + 1} must have a concise description`);
-      assert.equal(project.cueAriaHidden, "true", `Project ${index + 1} external cue must be aria-hidden`);
-    }
+    assert.equal(structure.projectLinks.length, 1, "expected only BudgetApp in Featured Projects without JS");
+    const [budgetApp] = structure.projectLinks;
+    assert.equal(budgetApp.href, "projects/budgetapp/", "BudgetApp href should point to its Project Demo");
+    assert.equal(budgetApp.target, null, "BudgetApp Project Demo link should navigate in the same tab");
+    assert.equal(budgetApp.rel, null, "BudgetApp internal link should not set external rel");
+    assert.equal(budgetApp.title, "BudgetApp");
+    assert.equal(
+      budgetApp.description,
+      "Local-first, self-hosted personal and household budgeting web app backed by SQLite."
+    );
+    assert.equal(budgetApp.hasIcon, false, "BudgetApp Project item should be typographic-only (no icon)");
+    assert.equal(budgetApp.isInternalCue, true, "BudgetApp should use the internal Project cue");
+    assert.equal(budgetApp.cueText, "→", "BudgetApp should render the internal → cue");
+    assert.equal(budgetApp.cueAriaHidden, "true", "BudgetApp cue must be aria-hidden");
 
     assert.equal(structure.hasContactGithub, true, "expected direct GitHub link in Contact");
     assert.equal(structure.contactGithubText, "GitHub");
@@ -217,6 +228,8 @@ for (const [presetName, viewport] of Object.entries(VIEWPORT_PRESETS)) {
           zones[name] = el ? rectOf(el) : null;
         }
 
+        const projectsListEl = document.querySelector(".projects-list");
+        const projectsListRect = projectsListEl ? rectOf(projectsListEl) : null;
         const projectRects = [...document.querySelectorAll(".project-link")].map((el) => ({
           label: el.querySelector(".project-title")?.textContent.trim() ?? "Project",
           rect: rectOf(el),
@@ -249,6 +262,7 @@ for (const [presetName, viewport] of Object.entries(VIEWPORT_PRESETS)) {
           zones,
           aboutClipPath,
           aboutContentRects,
+          projectsListRect,
           projectRects,
           contactRects,
         };
@@ -317,7 +331,7 @@ for (const [presetName, viewport] of Object.entries(VIEWPORT_PRESETS)) {
 
       // Minimum 44px touch-target sizing on all interactive controls
       const controls = [...metrics.projectRects, ...metrics.contactRects];
-      assert.equal(controls.length, 5, "expected 3 Project links and 2 Contact links");
+      assert.equal(controls.length, 3, "expected 1 Project link and 2 Contact links");
       for (const { label, rect } of controls) {
         assert.ok(
           rect.height >= 44 && rect.width >= 44,
@@ -325,22 +339,21 @@ for (const [presetName, viewport] of Object.entries(VIEWPORT_PRESETS)) {
         );
       }
 
-      // Featured Projects layout: 3-column horizontal row on desktop/tablet vs single-column stack on mobile
-      const [p0, p1, p2] = metrics.projectRects.map((item) => item.rect);
+      // Featured Projects single-item layout: left-aligned & capped around 28rem (448px) on desktop/tablet, full-width on mobile
+      const [p0] = metrics.projectRects.map((item) => item.rect);
+      assert.ok(
+        Math.abs(p0.left - metrics.projectsListRect.left) <= 1,
+        `expected single Project item to align left to the Poster gutter at ${presetName}`
+      );
       if (presetName === "mobile") {
-        assert.ok(p0.bottom <= p1.top + 1 && p1.bottom <= p2.top + 1, "expected Featured Projects to stack vertically on mobile");
         assert.ok(
-          Math.abs(p0.left - p1.left) <= 2 && Math.abs(p1.left - p2.left) <= 2,
-          "expected Featured Projects to align in a single column on mobile"
+          Math.abs(p0.width - metrics.projectsListRect.width) <= 2,
+          `expected single Project item to span full column width on mobile, got ${p0.width.toFixed(1)} vs ${metrics.projectsListRect.width.toFixed(1)}`
         );
       } else {
         assert.ok(
-          Math.abs(p0.top - p1.top) <= 2 && Math.abs(p1.top - p2.top) <= 2,
-          `expected Featured Projects to render in a horizontal row at ${presetName}`
-        );
-        assert.ok(
-          p0.right <= p1.left + 1 && p1.right <= p2.left + 1,
-          `expected Featured Projects to sit side-by-side left-to-right at ${presetName}`
+          p0.width <= 448 + 1,
+          `expected single Project item width to be capped around 28rem (448px) at ${presetName}, got ${p0.width.toFixed(1)}px`
         );
       }
 
@@ -455,7 +468,7 @@ test("reduced-motion suppresses entrance animations, transitions, and hover/focu
 
       const transitionSelectors = [
         ".project-link",
-        ".project-external-cue",
+        ".project-cue",
         ".contact-link",
         ".contact-email-text",
         ".contact-copy-badge",
@@ -495,7 +508,7 @@ test("reduced-motion suppresses entrance animations, transitions, and hover/focu
     await firstProject.hover();
     const hoveredProject = await firstProject.evaluate((el) => ({
       linkTransform: getComputedStyle(el).transform,
-      cueTransform: getComputedStyle(el.querySelector(".project-external-cue")).transform,
+      cueTransform: getComputedStyle(el.querySelector(".project-cue")).transform,
       titleColor: getComputedStyle(el.querySelector(".project-title")).color,
     }));
     assert.equal(
@@ -506,7 +519,7 @@ test("reduced-motion suppresses entrance animations, transitions, and hover/focu
     assert.equal(
       hoveredProject.cueTransform,
       "none",
-      "expected .project-external-cue hover transform to be suppressed under reduced motion"
+      "expected .project-cue hover transform to be suppressed under reduced motion"
     );
     assert.notEqual(
       hoveredProject.titleColor,
@@ -549,32 +562,6 @@ test("reduced-motion suppresses entrance animations, transitions, and hover/focu
   }
 });
 
-function parseRgb(cssColor) {
-  const match = cssColor.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i);
-  assert.ok(match, `expected computed rgb()/rgba() color, got "${cssColor}"`);
-  const alpha = match[4] === undefined ? 1 : Number(match[4]);
-  assert.equal(alpha, 1, `expected opaque computed color for contrast calculation, got "${cssColor}"`);
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
-}
-
-function relativeLuminance(rgb) {
-  const [r, g, b] = rgb.map((value) => {
-    const channel = value / 255;
-    return channel <= 0.03928
-      ? channel / 12.92
-      : ((channel + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrastRatio(fgCss, bgCss) {
-  const l1 = relativeLuminance(parseRgb(fgCss));
-  const l2 = relativeLuminance(parseRgb(bgCss));
-  const lighter = Math.max(l1, l2);
-  const darker = Math.min(l1, l2);
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
 test("every rendered text/surface color pair across all five Poster zones meets WCAG AA contrast", async () => {
   const session = await harness.openPoster({
     viewport: "desktopWide",
@@ -591,7 +578,7 @@ test("every rendered text/surface color pair across all five Poster zones meets 
         projectBg: styleOf(".project-link").backgroundColor,
         projectTitle: styleOf(".project-title").color,
         projectDesc: styleOf(".project-description").color,
-        projectCue: styleOf(".project-external-cue").color,
+        projectCue: styleOf(".project-cue").color,
         aboutBg: styleOf(".zone-about").backgroundColor,
         aboutHeading: styleOf(".about-heading").color,
         aboutBio: styleOf(".about-bio").color,
@@ -606,7 +593,7 @@ test("every rendered text/surface color pair across all five Poster zones meets 
     await firstProject.hover();
     const projectHoverColors = await firstProject.evaluate((el) => ({
       title: getComputedStyle(el.querySelector(".project-title")).color,
-      cue: getComputedStyle(el.querySelector(".project-external-cue")).color,
+      cue: getComputedStyle(el.querySelector(".project-cue")).color,
     }));
 
     // Keyboard-focus a Project link to sample focus-visible outline color
@@ -686,5 +673,98 @@ test("Poster stays locked to its light editorial palette under OS dark color-sch
     );
   } finally {
     await Promise.all([lightSession.close(), darkSession.close()]);
+  }
+});
+
+test("Featured Projects adapts cleanly for 1, 2, and 3 Project items on desktop and stacks on mobile", async () => {
+  const desktopSession = await harness.openPoster({
+    viewport: "desktopWide",
+    reducedMotion: true,
+  });
+  const mobileSession = await harness.openPoster({
+    viewport: "mobile",
+    reducedMotion: true,
+  });
+
+  try {
+    const measureItems = (page, count) =>
+      page.evaluate((targetCount) => {
+        const list = document.querySelector(".projects-list");
+        const template = list.querySelector(".project-item");
+        while (list.children.length > 1) {
+          list.lastElementChild.remove();
+        }
+        while (list.children.length < targetCount) {
+          list.appendChild(template.cloneNode(true));
+        }
+        const listRect = list.getBoundingClientRect();
+        const itemRects = [...list.querySelectorAll(".project-link")].map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+            left: r.left,
+            width: r.width,
+            height: r.height,
+          };
+        });
+        return {
+          listWidth: listRect.width,
+          listLeft: listRect.left,
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+          itemRects,
+        };
+      }, count);
+
+    // Desktop: 1 item left-aligned & capped around 28rem (448px)
+    const d1 = await measureItems(desktopSession.page, 1);
+    assert.equal(d1.itemRects.length, 1);
+    assert.ok(Math.abs(d1.itemRects[0].left - d1.listLeft) <= 1, "1 item left-aligned on desktop");
+    assert.ok(d1.itemRects[0].width <= 448 + 1, "1 item capped around 28rem on desktop");
+    assert.ok(d1.itemRects[0].width < d1.listWidth - 20, "1 item should not stretch across full wide container");
+
+    // Desktop: 2 items side-by-side
+    const d2 = await measureItems(desktopSession.page, 2);
+    assert.equal(d2.itemRects.length, 2);
+    assert.ok(Math.abs(d2.itemRects[0].top - d2.itemRects[1].top) <= 2, "2 items sit in a horizontal row on desktop");
+    assert.ok(d2.itemRects[0].right <= d2.itemRects[1].left + 1, "2 items sit side-by-side left-to-right");
+    assert.ok(
+      d2.itemRects[1].right >= d2.listLeft + d2.listWidth - 4,
+      "2 items span the Featured Projects container cleanly"
+    );
+
+    // Desktop: 3 items in a 3-column row
+    const d3 = await measureItems(desktopSession.page, 3);
+    assert.equal(d3.itemRects.length, 3);
+    assert.ok(
+      Math.abs(d3.itemRects[0].top - d3.itemRects[1].top) <= 2 &&
+        Math.abs(d3.itemRects[1].top - d3.itemRects[2].top) <= 2,
+      "3 items sit in a 3-column horizontal row on desktop"
+    );
+    assert.ok(
+      d3.itemRects[0].right <= d3.itemRects[1].left + 1 &&
+        d3.itemRects[1].right <= d3.itemRects[2].left + 1,
+      "3 items sit side-by-side left-to-right"
+    );
+
+    // Mobile: 2 and 3 items stack in a single column with zero horizontal overflow
+    for (const count of [2, 3]) {
+      const m = await measureItems(mobileSession.page, count);
+      assert.ok(m.scrollWidth <= m.innerWidth, `zero horizontal overflow on mobile with ${count} items`);
+      for (let i = 0; i < count - 1; i += 1) {
+        assert.ok(
+          m.itemRects[i].bottom <= m.itemRects[i + 1].top + 1,
+          `expected items to stack vertically on mobile (${count} items)`
+        );
+        assert.ok(
+          Math.abs(m.itemRects[i].left - m.itemRects[i + 1].left) <= 2,
+          `expected items to align in a single column on mobile (${count} items)`
+        );
+      }
+    }
+  } finally {
+    await Promise.all([desktopSession.close(), mobileSession.close()]);
   }
 });

@@ -56,6 +56,15 @@ test("staging CLI produces a servable site at root and repository subpath withou
           `expected favicon, stylesheets, script, and portrait references under ${basePrefix}`
         );
 
+        const demoCrawl = await crawlSiteAssets(server.baseUrl, {
+          entry: "projects/budgetapp/",
+          basePrefix,
+        });
+        assert.ok(
+          demoCrawl.localRefs.length >= 4,
+          `expected BudgetApp Project Demo to reference local stylesheets, script, favicon, and Poster back-link under ${basePrefix}`
+        );
+
         for (const excluded of [
           "README.md",
           ...FORBIDDEN_DEV_ENTRIES,
@@ -125,6 +134,31 @@ test("stageSite appends truncated assetVersion query strings to local CSS and JS
       /src="scripts\/main\.js\?v=abcdef12"/,
       "expected script src to be stamped with 8-char ASSET_VERSION"
     );
+
+    const stagedDemoHtml = await readFile(
+      path.join(outDir, "projects", "budgetapp", "index.html"),
+      "utf8"
+    );
+    assert.match(
+      stagedDemoHtml,
+      /href="\.\.\/\.\.\/styles\/tokens\.css\?v=abcdef12"/,
+      "expected Project Demo shared Poster tokens stylesheet to be stamped with 8-char ASSET_VERSION"
+    );
+    assert.match(
+      stagedDemoHtml,
+      /href="tokens\.css\?v=abcdef12"/,
+      "expected Project Demo tokens stylesheet to be stamped with 8-char ASSET_VERSION"
+    );
+    assert.match(
+      stagedDemoHtml,
+      /href="styles\.css\?v=abcdef12"/,
+      "expected Project Demo stylesheet to be stamped with 8-char ASSET_VERSION"
+    );
+    assert.match(
+      stagedDemoHtml,
+      /src="app\.js\?v=abcdef12"/,
+      "expected Project Demo script to be stamped with 8-char ASSET_VERSION"
+    );
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }
@@ -140,10 +174,15 @@ test("stageSite excludes package manifests, dependencies, and dev tooling even w
     await mkdir(path.join(sourceDir, "styles"), { recursive: true });
     await mkdir(path.join(sourceDir, "scripts"), { recursive: true });
     await mkdir(path.join(sourceDir, "assets"), { recursive: true });
+    await mkdir(path.join(sourceDir, "projects", "budgetapp"), { recursive: true });
     await writeFile(path.join(sourceDir, "index.html"), "<!doctype html><title>Site</title>");
     await writeFile(path.join(sourceDir, "styles", "main.css"), "body {}");
     await writeFile(path.join(sourceDir, "scripts", "main.js"), "export {};");
     await writeFile(path.join(sourceDir, "assets", "icon.svg"), "<svg></svg>");
+    await writeFile(
+      path.join(sourceDir, "projects", "budgetapp", "index.html"),
+      "<!doctype html><title>Demo</title>"
+    );
 
     // Non-site and dev-tooling files that must never be published
     await mkdir(path.join(sourceDir, "tests"), { recursive: true });
@@ -167,6 +206,7 @@ test("stageSite excludes package manifests, dependencies, and dev tooling even w
 
     const stagedEntries = await readdir(outDir);
     assert.ok(stagedEntries.includes("index.html"), "expected staged output to include index.html");
+    assert.ok(stagedEntries.includes("projects"), "expected staged output to include projects");
     for (const forbidden of [...FORBIDDEN_DEV_ENTRIES, "stale.txt"]) {
       assert.ok(
         !stagedEntries.includes(forbidden),
