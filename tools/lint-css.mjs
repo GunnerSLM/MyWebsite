@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { access, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -9,26 +9,69 @@ function stripCssComments(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, "");
 }
 
-const CSS_BUNDLES = [
-  {
-    name: "Poster",
-    tokensPath: "styles/tokens.css",
-    stylesPath: "styles/main.css",
-    htmlPath: "index.html",
-  },
-  {
-    name: "BudgetApp Project Demo",
-    tokensPath: "projects/budgetapp/tokens.css",
-    stylesPath: "projects/budgetapp/styles.css",
-    htmlPath: "projects/budgetapp/index.html",
-  },
-];
+async function fileExists(filePath) {
+  try {
+    await access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function discoverCssBundles() {
+  const bundles = [
+    {
+      name: "Poster",
+      tokensPath: "styles/tokens.css",
+      stylesPath: "styles/main.css",
+      extraPaths: ["index.html"],
+    },
+  ];
+
+  const projectsDir = path.join(rootDir, "projects");
+  if (!(await fileExists(projectsDir))) {
+    return bundles;
+  }
+
+  const entries = await readdir(projectsDir, { withFileTypes: true });
+  const projectDirs = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+
+  for (const slug of projectDirs) {
+    const dirRel = path.join("projects", slug);
+    const tokensPath = path.join(dirRel, "tokens.css");
+    const stylesPath = path.join(dirRel, "styles.css");
+    if (
+      !(await fileExists(path.join(rootDir, tokensPath))) ||
+      !(await fileExists(path.join(rootDir, stylesPath)))
+    ) {
+      continue;
+    }
+
+    const dirFiles = await readdir(path.join(rootDir, dirRel), { withFileTypes: true });
+    const extraPaths = dirFiles
+      .filter((entry) => entry.isFile() && /\.(html|js|mjs)$/i.test(entry.name))
+      .map((entry) => path.join(dirRel, entry.name))
+      .sort();
+
+    bundles.push({
+      name: `${slug} Project Demo`,
+      tokensPath,
+      stylesPath,
+      extraPaths,
+    });
+  }
+
+  return bundles;
+}
 
 async function lintBundle(bundle) {
-  const [tokensCss, stylesCss, html] = await Promise.all([
+  const [tokensCss, stylesCss, ...extraSources] = await Promise.all([
     readFile(path.join(rootDir, bundle.tokensPath), "utf8"),
     readFile(path.join(rootDir, bundle.stylesPath), "utf8"),
-    readFile(path.join(rootDir, bundle.htmlPath), "utf8"),
+    ...bundle.extraPaths.map((relPath) => readFile(path.join(rootDir, relPath), "utf8")),
   ]);
 
   const errors = [];
@@ -48,7 +91,7 @@ async function lintBundle(bundle) {
   const declaredTokens = new Set(
     [...cleanTokensCss.matchAll(/(--[a-z0-9-]+)\s*:/gi)].map((m) => m[1])
   );
-  const combinedSource = `${cleanTokensCss}\n${cleanStylesCss}\n${html}`;
+  const combinedSource = [cleanTokensCss, cleanStylesCss, ...extraSources].join("\n");
   const usedTokens = new Set(
     [...combinedSource.matchAll(/var\(\s*(--[a-z0-9-]+)/gi)].map((m) => m[1])
   );
@@ -64,7 +107,8 @@ async function lintBundle(bundle) {
 }
 
 async function main() {
-  const results = await Promise.all(CSS_BUNDLES.map((bundle) => lintBundle(bundle)));
+  const bundles = await discoverCssBundles();
+  const results = await Promise.all(bundles.map((bundle) => lintBundle(bundle)));
   const errors = results.flatMap((result) => result.errors);
   const totalTokens = results.reduce((sum, result) => sum + result.tokenCount, 0);
 
@@ -77,7 +121,7 @@ async function main() {
   }
 
   console.log(
-    `CSS lint passed (${totalTokens} tokens checked across ${CSS_BUNDLES.length} bundles, 0 unused, 0 hardcoded hex colors)`
+    `CSS lint passed (${totalTokens} tokens checked across ${bundles.length} bundles, 0 unused, 0 hardcoded hex colors)`
   );
 }
 
