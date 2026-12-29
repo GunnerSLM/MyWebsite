@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -6,7 +6,23 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_SOURCE_DIR = path.resolve(__dirname, "..");
 
-const SITE_ENTRIES = Object.freeze(["index.html", "styles", "scripts", "assets"]);
+const SITE_ENTRIES = Object.freeze(["index.html", "styles", "scripts", "assets", "projects"]);
+
+async function collectHtmlFiles(dir) {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const files = [];
+
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await collectHtmlFiles(fullPath)));
+    } else if (entry.isFile() && entry.name.endsWith(".html")) {
+      files.push(fullPath);
+    }
+  }
+
+  return files;
+}
 
 export async function stageSite({
   sourceDir = DEFAULT_SOURCE_DIR,
@@ -31,13 +47,15 @@ export async function stageSite({
 
   const version = assetVersion ? String(assetVersion).trim().slice(0, 8) : "";
   if (version) {
-    const indexPath = path.join(resolvedOut, "index.html");
-    const html = await readFile(indexPath, "utf8");
-    const stamped = html.replace(
-      /((?:href|src)="(?:styles|scripts)\/[^"?]+\.(?:css|js))"/g,
-      `$1?v=${version}"`
-    );
-    await writeFile(indexPath, stamped);
+    const htmlFiles = await collectHtmlFiles(resolvedOut);
+    for (const htmlPath of htmlFiles) {
+      const html = await readFile(htmlPath, "utf8");
+      const stamped = html.replace(
+        /((?:href|src)="(?!https?:|\/\/|data:|\/)[^"?]+\.(?:css|js))"/g,
+        `$1?v=${version}"`
+      );
+      await writeFile(htmlPath, stamped);
+    }
   }
 
   return { outDir: resolvedOut };
