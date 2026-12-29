@@ -1,89 +1,53 @@
-const DEFAULT_RESET_DELAY_MS = 2000;
+const RESET_DELAY_MS = 2000;
+const activeControllers = new WeakMap();
 
-function getClipboardCapabilities(env = {}) {
-  const nav = env.navigator ?? (typeof navigator !== "undefined" ? navigator : undefined);
-  const doc = env.document ?? (typeof document !== "undefined" ? document : undefined);
-  const canUseAsyncClipboard = Boolean(
-    nav?.clipboard && typeof nav.clipboard.writeText === "function"
-  );
-  const canUseExecCommand = Boolean(
-    doc?.body &&
-      typeof doc.createElement === "function" &&
-      typeof doc.execCommand === "function"
-  );
-
-  return {
-    nav,
-    doc,
-    canUseAsyncClipboard,
-    canUseExecCommand,
-    canCopy: canUseAsyncClipboard || canUseExecCommand,
-  };
+function copyWithExecCommand(doc, text) {
+  const textarea = doc.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  textarea.style.pointerEvents = "none";
+  doc.body.appendChild(textarea);
+  try {
+    textarea.select();
+    return Boolean(doc.execCommand("copy"));
+  } catch {
+    return false;
+  } finally {
+    doc.body.removeChild(textarea);
+  }
 }
 
-function defaultNavigate(href, loc) {
-  if (!href || !loc) {
+function fallbackToMailto(href) {
+  if (!href || typeof location === "undefined") {
     return;
   }
-  if (typeof loc.assign === "function") {
-    loc.assign(href);
-  } else {
-    loc.href = href;
+  try {
+    if (typeof location.assign === "function") {
+      location.assign(href);
+    } else {
+      location.href = href;
+    }
+  } catch {
+    // Ignore fallback navigation errors in restricted environments
   }
 }
 
-export async function copyToClipboard(text, env = {}) {
-  const { nav, doc, canUseAsyncClipboard, canUseExecCommand } = getClipboardCapabilities(env);
-
-  if (canUseAsyncClipboard) {
-    try {
-      await nav.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall through to legacy execCommand fallback
-    }
-  }
-
-  if (canUseExecCommand) {
-    const textarea = doc.createElement("textarea");
-    textarea.value = text;
-    textarea.setAttribute("readonly", "");
-    textarea.style.position = "fixed";
-    textarea.style.opacity = "0";
-    textarea.style.pointerEvents = "none";
-    doc.body.appendChild(textarea);
-    try {
-      textarea.select();
-      return Boolean(doc.execCommand("copy"));
-    } catch {
-      return false;
-    } finally {
-      doc.body.removeChild(textarea);
-    }
-  }
-
-  return false;
-}
-
-export function initCopyEmail(options = {}) {
-  const doc = options.document ?? (typeof document !== "undefined" ? document : undefined);
-  const trigger = options.trigger ?? doc?.querySelector("[data-contact-email]") ?? null;
+export function initCopyEmail(root = typeof document !== "undefined" ? document : null) {
+  const trigger = root?.querySelector?.("[data-contact-email]") ?? null;
   if (!trigger) {
     return null;
   }
 
-  const status = options.status ?? doc?.querySelector("[data-copy-status]") ?? null;
-  const nav = options.navigator ?? (typeof navigator !== "undefined" ? navigator : undefined);
-  const loc = options.location ?? (typeof location !== "undefined" ? location : undefined);
-  const navigate = options.navigate ?? ((href) => defaultNavigate(href, loc));
-  const timers = options.timers ?? globalThis;
-  const resetDelayMs = options.resetDelayMs ?? DEFAULT_RESET_DELAY_MS;
+  activeControllers.get(trigger)?.destroy();
 
+  const status = root?.querySelector?.("[data-copy-status]") ?? null;
   let resetTimerId = null;
 
   const clearResetTimer = () => {
     if (resetTimerId !== null) {
-      timers.clearTimeout(resetTimerId);
+      clearTimeout(resetTimerId);
       resetTimerId = null;
     }
   };
@@ -102,21 +66,38 @@ export function initCopyEmail(options = {}) {
       return;
     }
 
-    const { canCopy } = getClipboardCapabilities({ navigator: nav, document: doc });
-    if (!canCopy) {
+    const doc = trigger.ownerDocument ?? (typeof document !== "undefined" ? document : null);
+    const nav = typeof navigator !== "undefined" ? navigator : null;
+    const clipboard = nav?.clipboard;
+    const canUseAsyncClipboard = typeof clipboard?.writeText === "function";
+    const canUseExecCommand = Boolean(
+      doc?.body &&
+        typeof doc.createElement === "function" &&
+        typeof doc.execCommand === "function"
+    );
+
+    if (!canUseAsyncClipboard && !canUseExecCommand) {
       return;
     }
 
     event.preventDefault();
 
-    const copied = await copyToClipboard(email, { navigator: nav, document: doc });
-    if (!copied) {
-      const href = trigger.getAttribute("href") || `mailto:${email}`;
+    let copied = false;
+    if (canUseAsyncClipboard) {
       try {
-        navigate(href);
+        await clipboard.writeText(email);
+        copied = true;
       } catch {
-        // Ignore fallback navigation errors in restricted environments
+        // Fall through to legacy execCommand fallback
       }
+    }
+
+    if (!copied && canUseExecCommand) {
+      copied = copyWithExecCommand(doc, email);
+    }
+
+    if (!copied) {
+      fallbackToMailto(trigger.getAttribute("href") || `mailto:${email}`);
       return;
     }
 
@@ -125,17 +106,23 @@ export function initCopyEmail(options = {}) {
     if (status) {
       status.textContent = `Copied ${email}`;
     }
-    resetTimerId = timers.setTimeout(resetFeedback, resetDelayMs);
+    resetTimerId = setTimeout(resetFeedback, RESET_DELAY_MS);
   };
 
   trigger.addEventListener("click", handleClick);
 
-  return {
+  const controller = {
     destroy() {
       clearResetTimer();
       trigger.removeEventListener("click", handleClick);
+      if (activeControllers.get(trigger) === controller) {
+        activeControllers.delete(trigger);
+      }
     },
   };
+
+  activeControllers.set(trigger, controller);
+  return controller;
 }
 
 if (typeof document !== "undefined") {

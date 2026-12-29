@@ -1,6 +1,6 @@
 # Personal Website
 
-Gunner's single-page personal website, composed as a geometric editorial poster introducing his identity, featured work, biography, and contact links.
+Gunner's personal website, centered on a geometric editorial **Poster** introducing his identity, featured work, biography, and contact links, with optional **Project Demo** pages.
 
 ## Language
 
@@ -21,8 +21,12 @@ The curated showcase of up to three **Project** items positioned in the open cen
 _Avoid_: Portfolio, project grid, work list
 
 **Project**:
-A showcased work item inside **Featured Projects** that links directly to an external destination.
+A showcased work item inside **Featured Projects** that links to a **Project Demo** or an external destination.
 _Avoid_: Card, repo, case study
+
+**Project Demo**:
+A self-contained interactive page hosted within the site that lets visitors try a **Project** directly in the browser, with links back to the **Poster** and to the external repository.
+_Avoid_: Sandbox, showcase page, microsite
 
 **About**:
 The diagonal lower-left zone of the **Poster** introducing the site owner.
