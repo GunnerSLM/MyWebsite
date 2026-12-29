@@ -1,5 +1,6 @@
 import { createBudgetStore } from "./state.js";
 import { mountBudgetView } from "./budget-view.js";
+import { mountOverviewView } from "./overview-view.js";
 
 const THEME_STORAGE_KEY = "budgetapp-demo-theme";
 
@@ -100,6 +101,8 @@ export function initDemoShell(root = document) {
   }
 
   const store = createBudgetStore();
+  const overviewPanel = root.getElementById("panel-overview");
+  const overviewView = mountOverviewView(overviewPanel, store);
   const budgetPanel = root.getElementById("panel-budget");
   const budgetView = mountBudgetView(budgetPanel, store);
 
@@ -118,6 +121,7 @@ export function initDemoShell(root = document) {
   return {
     store,
     destroy() {
+      overviewView.destroy();
       budgetView.destroy();
       if (themeToggle) {
         themeToggle.removeEventListener("click", onThemeToggle);
