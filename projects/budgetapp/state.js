@@ -184,6 +184,43 @@ export function computeAccountBalances(state) {
   }));
 }
 
+export function filterTransactions(
+  transactions,
+  { query = "", accountId = "", categoryId = "", month = "" } = {}
+) {
+  const normalizedQuery = String(query ?? "").trim().toLowerCase();
+
+  return transactions
+    .map((tx, index) => ({ tx, index }))
+    .filter(({ tx }) => {
+      if (month && tx.month !== month) {
+        return false;
+      }
+      if (accountId && tx.accountId !== accountId && tx.toAccountId !== accountId) {
+        return false;
+      }
+      if (categoryId && tx.categoryId !== categoryId) {
+        return false;
+      }
+      if (normalizedQuery) {
+        const payee = String(tx.payee ?? "").toLowerCase();
+        const notes = String(tx.notes ?? "").toLowerCase();
+        if (!payee.includes(normalizedQuery) && !notes.includes(normalizedQuery)) {
+          return false;
+        }
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      const dateCmp = String(b.tx.date).localeCompare(String(a.tx.date));
+      if (dateCmp !== 0) {
+        return dateCmp;
+      }
+      return b.index - a.index;
+    })
+    .map(({ tx }) => tx);
+}
+
 function resolveDefaultStorage() {
   try {
     if (typeof window !== "undefined" && window.localStorage) {
@@ -307,6 +344,115 @@ export function createBudgetStore({
             [categoryId]: limitCents,
           },
         },
+      };
+      persist();
+      notify();
+      return true;
+    },
+
+    addTransaction({
+      date,
+      type,
+      accountId,
+      toAccountId = null,
+      categoryId = null,
+      payee,
+      notes = "",
+      amountCents,
+    } = {}) {
+      if (!["expense", "income", "transfer"].includes(type)) {
+        return null;
+      }
+      if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return null;
+      }
+      const month = date.slice(0, 7);
+      if (!state.months.includes(month)) {
+        return null;
+      }
+      const trimmedPayee = typeof payee === "string" ? payee.trim() : "";
+      if (!trimmedPayee) {
+        return null;
+      }
+      if (!Number.isInteger(amountCents) || amountCents <= 0) {
+        return null;
+      }
+      const hasAccount = (id) => state.accounts.some((acc) => acc.id === id);
+      if (!hasAccount(accountId)) {
+        return null;
+      }
+
+      let normalizedToAccountId = null;
+      let normalizedCategoryId = null;
+
+      if (type === "expense") {
+        if (!state.categories.some((cat) => cat.id === categoryId)) {
+          return null;
+        }
+        normalizedCategoryId = categoryId;
+      } else if (type === "transfer") {
+        if (!hasAccount(toAccountId) || toAccountId === accountId) {
+          return null;
+        }
+        normalizedToAccountId = toAccountId;
+      }
+
+      const tx = {
+        id: `tx-user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        date,
+        month,
+        type,
+        accountId,
+        toAccountId: normalizedToAccountId,
+        categoryId: normalizedCategoryId,
+        payee: trimmedPayee,
+        notes: typeof notes === "string" ? notes.trim() : "",
+        amountCents,
+      };
+
+      state = {
+        ...state,
+        transactions: [...state.transactions, tx],
+      };
+      persist();
+      notify();
+      return clone(tx);
+    },
+
+    updateTransactionCategory(transactionId, categoryId) {
+      if (!state.categories.some((cat) => cat.id === categoryId)) {
+        return false;
+      }
+      const index = state.transactions.findIndex((tx) => tx.id === transactionId);
+      if (index === -1) {
+        return false;
+      }
+      const existing = state.transactions[index];
+      if (existing.type !== "expense" || existing.categoryId === categoryId) {
+        return false;
+      }
+      const nextTransactions = state.transactions.slice();
+      nextTransactions[index] = {
+        ...existing,
+        categoryId,
+      };
+      state = {
+        ...state,
+        transactions: nextTransactions,
+      };
+      persist();
+      notify();
+      return true;
+    },
+
+    deleteTransaction(transactionId) {
+      const nextTransactions = state.transactions.filter((tx) => tx.id !== transactionId);
+      if (nextTransactions.length === state.transactions.length) {
+        return false;
+      }
+      state = {
+        ...state,
+        transactions: nextTransactions,
       };
       persist();
       notify();
