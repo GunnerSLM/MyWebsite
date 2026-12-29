@@ -1,4 +1,5 @@
 import { createBudgetStore } from "./state.js";
+import { mountOverviewView } from "./overview-view.js";
 import { mountBudgetView } from "./budget-view.js";
 import { mountTransactionsView } from "./transactions-view.js";
 import { mountQuickAdd } from "./quick-add.js";
@@ -108,6 +109,8 @@ export function initDemoShell(root = document) {
   };
 
   const store = createBudgetStore();
+  const overviewPanel = root.getElementById("panel-overview");
+  const overviewView = mountOverviewView(overviewPanel, store);
   const budgetPanel = root.getElementById("panel-budget");
   const budgetView = mountBudgetView(budgetPanel, store);
   const transactionsPanel = root.getElementById("panel-transactions");
@@ -131,6 +134,7 @@ export function initDemoShell(root = document) {
   return {
     store,
     destroy() {
+      overviewView.destroy();
       budgetView.destroy();
       transactionsView.destroy();
       quickAdd.destroy();
