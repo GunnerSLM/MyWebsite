@@ -1,0 +1,2 @@
+import{f as c,c as o}from"./dates-Bn5nS93T.js";function r(t=new Date){const e=c(t),n=["Date,Description,Amount",`${o(e,1)},Oakridge Apartments,-1850.00`,`${o(e,15)},NORTHSTAR LABS PAYROLL,2900.00`,`${o(e,16)},"TRADER JOE'S #142 SAN FRANCISCO",-94.60`,`${o(e,17)},BLUE BOTTLE COFFEE #4,-14.50`,`${o(e,19)},Neighborhood Hardware,-46.25`];return{fileName:`demo-checking-statement-${e}.csv`,recommendedAccountId:"acc-checking",content:n.join(`
+`)}}export{r as buildDemoSampleCsv};

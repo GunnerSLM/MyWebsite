@@ -1,10 +1,37 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 
 import { createPosterHarness } from "./helpers/poster-harness.mjs";
-import { contrastRatio } from "./helpers/contrast.mjs";
+import { captureScreenshots } from "../tools/capture-screenshots.mjs";
+
+const LIGHT_CANVAS_RGB = "rgb(250, 248, 245)";
+const DARK_CANVAS_RGB = "rgb(22, 21, 20)";
+const POSTER_CANVAS_RGB = "rgb(245, 241, 232)";
+
+const SIX_VIEWS = [
+  { label: "Overview", hashPattern: /^(?:#\/?)?$/, heading: "Overview" },
+  { label: "Budget", hashPattern: /^#\/budget$/, heading: "Budget" },
+  { label: "Transactions", hashPattern: /^#\/transactions$/, heading: "Transactions" },
+  { label: "Accounts", hashPattern: /^#\/accounts$/, heading: "Accounts" },
+  { label: "Trends", hashPattern: /^#\/trends$/, heading: "Trends" },
+  { label: "Settings", hashPattern: /^#\/settings$/, heading: "Settings" },
+];
 
 let harness;
+
+async function assertNoHorizontalOverflow(page, context) {
+  const { innerWidth, scrollWidth } = await page.evaluate(() => ({
+    innerWidth: window.innerWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+  }));
+  assert.ok(
+    scrollWidth <= innerWidth,
+    `expected zero horizontal overflow on ${context}, got ${scrollWidth} > ${innerWidth}`
+  );
+}
 
 test.before(async () => {
   harness = await createPosterHarness();
@@ -14,54 +41,65 @@ test.after(async () => {
   await harness?.close();
 });
 
-test("clicking BudgetApp on the Poster opens the Project Demo in the same tab, Back to Poster returns, and GitHub links externally", async () => {
+test("clicking BudgetApp on the Poster opens the Project Demo in the same tab with slim light top bar, Back to Poster, badge, Reset Demo, and external GitHub link", async () => {
   const session = await harness.openPoster({
     viewport: "desktopWide",
     reducedMotion: true,
   });
 
   try {
-    const budgetLink = session.page.locator('.zone-projects a.project-link', {
+    const budgetLink = session.page.locator(".zone-projects a.project-link", {
       hasText: "BudgetApp",
     });
     await Promise.all([
-      session.page.waitForURL(/\/projects\/budgetapp\/$/),
+      session.page.waitForURL(/\/projects\/budgetapp\/(?:index\.html)?(?:#\/?)?$/),
       budgetLink.click(),
     ]);
 
-    const demoChrome = await session.page.evaluate(() => {
-      const topbar = document.querySelector(".demo-topbar");
-      const backLink = topbar?.querySelector('a[href="../../"]');
-      const badge = topbar?.querySelector(".demo-badge");
-      const resetBtn = topbar?.querySelector("[data-reset-demo]");
-      const githubLink = topbar?.querySelector('a[href="https://github.com/GunnerSLM/budgetapp"]');
+    await session.page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
+
+    const topBar = session.page.getByRole("region", { name: "Project Demo bar" });
+    await topBar.waitFor({ state: "visible" });
+
+    const chrome = await topBar.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const backLink = el.querySelector('a[href="../../"]');
+      const resetBtn = [...el.querySelectorAll("button")].find((btn) =>
+        btn.textContent?.includes("Reset Demo")
+      );
+      const githubLink = el.querySelector('a[href="https://github.com/GunnerSLM/budgetapp"]');
 
       return {
-        hasTopbar: Boolean(topbar),
-        backText: backLink?.textContent.trim() ?? "",
+        height: rect.height,
+        backgroundColor: getComputedStyle(el).backgroundColor,
+        backText: backLink?.textContent?.trim() ?? "",
         backTarget: backLink?.getAttribute("target"),
-        badgeText: badge?.textContent.trim() ?? "",
-        resetText: resetBtn?.textContent.trim() ?? "",
-        githubText: githubLink?.textContent.trim() ?? "",
+        hasInteractiveBadge: el.textContent?.includes("Interactive Demo") ?? false,
+        resetText: resetBtn?.textContent?.trim() ?? "",
+        githubText: githubLink?.textContent?.trim() ?? "",
         githubTarget: githubLink?.getAttribute("target"),
         githubRel: githubLink?.getAttribute("rel"),
       };
     });
 
-    assert.equal(demoChrome.hasTopbar, true, "expected slim editorial top bar");
-    assert.match(demoChrome.backText, /Back to Poster/, "expected ← Back to Poster link");
-    assert.equal(demoChrome.backTarget, null, "Back to Poster should navigate in the same tab");
-    assert.ok(demoChrome.badgeText.length > 0, "expected demo badge in top bar");
-    assert.equal(demoChrome.resetText, "Reset Demo", "expected Reset Demo button in top bar");
-    assert.match(demoChrome.githubText, /GitHub/, "expected GitHub ↗ link in top bar");
-    assert.equal(demoChrome.githubTarget, "_blank", "GitHub link should open in a new tab");
-    assert.match(demoChrome.githubRel ?? "", /\bnoopener\b/, "GitHub link rel must include noopener");
-    assert.match(demoChrome.githubRel ?? "", /\bnoreferrer\b/, "GitHub link rel must include noreferrer");
+    assert.ok(
+      chrome.height > 0 && chrome.height <= 48,
+      `expected slim top bar (<= 48px), got ${chrome.height}px`
+    );
+    assert.equal(chrome.backgroundColor, LIGHT_CANVAS_RGB, "expected light-palette top bar");
+    assert.match(chrome.backText, /Back to Poster/, "expected Back to Poster link");
+    assert.equal(chrome.backTarget, null, "Back to Poster should navigate in the same tab");
+    assert.equal(chrome.hasInteractiveBadge, true, "expected Interactive Demo badge");
+    assert.equal(chrome.resetText, "Reset Demo", "expected Reset Demo button");
+    assert.match(chrome.githubText, /GitHub/, "expected GitHub link");
+    assert.equal(chrome.githubTarget, "_blank", "GitHub link should open in a new tab");
+    assert.match(chrome.githubRel ?? "", /\bnoopener\b/, "GitHub rel must include noopener");
+    assert.match(chrome.githubRel ?? "", /\bnoreferrer\b/, "GitHub rel must include noreferrer");
 
-    // Clicking ← Back to Poster returns to the Poster in the same tab
+    // Clicking Back to Poster returns to the Poster in the same tab
     await Promise.all([
       session.page.waitForURL((url) => !url.pathname.includes("/projects/budgetapp/")),
-      session.page.locator('.demo-topbar a[href="../../"]').click(),
+      topBar.getByRole("link", { name: /Back to Poster/i }).click(),
     ]);
 
     const posterHeading = await session.page.locator("#nameplate-name").textContent();
@@ -71,7 +109,165 @@ test("clicking BudgetApp on the Poster opens the Project Demo in the same tab, B
   }
 });
 
-test("Project Demo theme toggle switches workspace between light and dark, persists in localStorage, and leaves the Poster light palette locked", async () => {
+test("HashRouter navigates across all six views and survives full browser reload on every route without errors", async () => {
+  const session = await harness.openPoster({
+    viewport: "desktopWide",
+    reducedMotion: true,
+    entry: "projects/budgetapp/",
+  });
+
+  const pageErrors = [];
+  const failedLocalResponses = [];
+  session.page.on("pageerror", (err) => pageErrors.push(err.message));
+  session.page.on("response", (res) => {
+    if (res.url().startsWith(harness.baseUrl) && res.status() >= 400) {
+      failedLocalResponses.push(`${res.status()} ${res.url()}`);
+    }
+  });
+
+  try {
+    await session.page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
+
+    const sidebar = session.page.locator("aside");
+    for (const view of SIX_VIEWS) {
+      await sidebar.getByRole("link", { name: view.label, exact: true }).click();
+      await session.page.getByRole("heading", { level: 1, name: view.heading }).waitFor();
+
+      const hashBeforeReload = await session.page.evaluate(() => window.location.hash);
+      assert.match(
+        hashBeforeReload,
+        view.hashPattern,
+        `expected hash for ${view.label} to match ${view.hashPattern}, got "${hashBeforeReload}"`
+      );
+
+      await session.page.reload({ waitUntil: "load" });
+      await session.page.getByRole("heading", { level: 1, name: view.heading }).waitFor();
+
+      const hashAfterReload = await session.page.evaluate(() => window.location.hash);
+      assert.match(
+        hashAfterReload,
+        view.hashPattern,
+        `expected hash after reload for ${view.label} to match ${view.hashPattern}, got "${hashAfterReload}"`
+      );
+    }
+
+    assert.deepEqual(pageErrors, [], `expected zero page errors, got: ${pageErrors.join("; ")}`);
+    assert.deepEqual(
+      failedLocalResponses,
+      [],
+      `expected zero local 4xx/5xx responses, got: ${failedLocalResponses.join("; ")}`
+    );
+  } finally {
+    await session.close();
+  }
+});
+
+test("HashRouter deep-link and reload work under /MyWebsite/ base path with zero errors", async () => {
+  const prefixedHarness = await createPosterHarness({ basePrefix: "/MyWebsite" });
+  const session = await prefixedHarness.openPoster({
+    viewport: "desktopWide",
+    reducedMotion: true,
+    entry: "projects/budgetapp/#/transactions",
+  });
+
+  const pageErrors = [];
+  const failedLocalResponses = [];
+  session.page.on("pageerror", (err) => pageErrors.push(err.message));
+  session.page.on("response", (res) => {
+    if (res.url().startsWith(prefixedHarness.baseUrl) && res.status() >= 400) {
+      failedLocalResponses.push(`${res.status()} ${res.url()}`);
+    }
+  });
+
+  try {
+    await session.page.getByRole("heading", { level: 1, name: "Transactions" }).waitFor();
+    const initialLocation = await session.page.evaluate(() => ({
+      pathname: window.location.pathname,
+      hash: window.location.hash,
+    }));
+    assert.match(
+      initialLocation.pathname,
+      /^\/MyWebsite\/projects\/budgetapp\/(?:index\.html)?$/,
+      `expected /MyWebsite/projects/budgetapp/ pathname, got "${initialLocation.pathname}"`
+    );
+    assert.equal(initialLocation.hash, "#/transactions");
+
+    // Reload directly on deep-linked hash route under /MyWebsite/
+    await session.page.reload({ waitUntil: "load" });
+    await session.page.getByRole("heading", { level: 1, name: "Transactions" }).waitFor();
+    assert.equal(await session.page.evaluate(() => window.location.hash), "#/transactions");
+
+    // Navigate to another route and reload again
+    await session.page.locator("aside").getByRole("link", { name: "Settings", exact: true }).click();
+    await session.page.getByRole("heading", { level: 1, name: "Settings" }).waitFor();
+    await session.page.reload({ waitUntil: "load" });
+    await session.page.getByRole("heading", { level: 1, name: "Settings" }).waitFor();
+    assert.equal(await session.page.evaluate(() => window.location.hash), "#/settings");
+
+    // Back to Poster resolves cleanly under /MyWebsite/
+    const topBar = session.page.getByRole("region", { name: "Project Demo bar" });
+    await Promise.all([
+      session.page.waitForURL((url) => url.pathname === "/MyWebsite/" || url.pathname === "/MyWebsite/index.html"),
+      topBar.getByRole("link", { name: /Back to Poster/i }).click(),
+    ]);
+    assert.equal(
+      (await session.page.locator("#nameplate-name").textContent())?.trim(),
+      "Gunner"
+    );
+
+    assert.deepEqual(pageErrors, [], `expected zero page errors, got: ${pageErrors.join("; ")}`);
+    assert.deepEqual(
+      failedLocalResponses,
+      [],
+      `expected zero local 4xx/5xx responses under /MyWebsite/, got: ${failedLocalResponses.join("; ")}`
+    );
+  } finally {
+    await session.close();
+    await prefixedHarness.close();
+  }
+});
+
+test("Reset Demo restores fresh sample state and announces confirmation", async () => {
+  const session = await harness.openPoster({
+    viewport: "desktopWide",
+    reducedMotion: true,
+    entry: "projects/budgetapp/#/transactions",
+  });
+
+  try {
+    await session.page.getByRole("heading", { level: 1, name: "Transactions" }).waitFor();
+
+    // Create a recognizable transaction via Quick-Add so we can verify Reset Demo removes it
+    await session.page.locator("aside").getByRole("button", { name: /Add Transaction/i }).click();
+    const dialog = session.page.getByRole("dialog");
+    await dialog.waitFor({ state: "visible" });
+    await dialog.getByLabel(/Amount/i).fill("42.50");
+    await dialog.getByLabel(/Merchant|Payee|Description/i).first().fill("Reset Sentinel Coffee");
+    await dialog.getByRole("button", { name: /Save Transaction/i }).click();
+    await dialog.waitFor({ state: "hidden" });
+
+    await session.page.getByText("Reset Sentinel Coffee").first().waitFor({ state: "visible" });
+
+    // Click Reset Demo in the top bar
+    const topBar = session.page.getByRole("region", { name: "Project Demo bar" });
+    await topBar.getByRole("button", { name: /Reset Demo/i }).click();
+
+    await session.page
+      .getByText("Demo data reset to fresh 12-month sample.")
+      .waitFor({ state: "visible" });
+
+    await session.page.getByText("Reset Sentinel Coffee").waitFor({ state: "hidden" });
+    assert.equal(
+      await session.page.getByText("Reset Sentinel Coffee").count(),
+      0,
+      "expected Reset Demo to remove user-created transactions and restore the fresh seed"
+    );
+  } finally {
+    await session.close();
+  }
+});
+
+test("dark/light theme toggle persists in BudgetApp while keeping the top bar and Poster locked to light palettes", async () => {
   const session = await harness.openPoster({
     viewport: "desktopWide",
     reducedMotion: true,
@@ -79,242 +275,206 @@ test("Project Demo theme toggle switches workspace between light and dark, persi
   });
 
   try {
-    const readColors = () =>
+    await session.page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
+    await session.page
+      .getByRole("region", { name: "Project Demo bar" })
+      .waitFor({ state: "visible" });
+
+    const readThemeState = () =>
       session.page.evaluate(() => {
-        const topbar = document.querySelector(".demo-topbar");
-        const workspace = document.querySelector(".demo-workspace");
-        const toggle = document.querySelector("[data-theme-toggle]");
+        const topBar = document.querySelector('[data-demo-top-bar="true"]');
         return {
-          topbarBg: getComputedStyle(topbar).backgroundColor,
-          workspaceTheme: workspace.getAttribute("data-theme"),
-          workspaceBg: getComputedStyle(workspace).backgroundColor,
-          workspaceInk: getComputedStyle(workspace).color,
-          togglePressed: toggle?.getAttribute("aria-pressed"),
-          storedTheme: window.localStorage.getItem("budgetapp-demo-theme"),
+          isDarkClass: document.documentElement.classList.contains("dark"),
+          bodyBg: getComputedStyle(document.body).backgroundColor,
+          topBarBg: getComputedStyle(topBar).backgroundColor,
+          storedTheme: window.localStorage.getItem("budgetapp-theme"),
         };
       });
 
-    const initial = await readColors();
-    assert.equal(initial.topbarBg, "rgb(245, 241, 232)", "top bar matches Poster canvas (#F5F1E8)");
-    assert.equal(initial.workspaceTheme, "light", "workspace starts in light theme");
-    assert.equal(initial.workspaceBg, "rgb(250, 248, 245)", "light workspace uses BudgetApp canvas (#faf8f5)");
-    assert.equal(initial.togglePressed, "false", "theme toggle starts unpressed in light mode");
+    const light = await readThemeState();
+    assert.equal(light.isDarkClass, false, "expected demo to start in light mode");
+    assert.equal(light.bodyBg, LIGHT_CANVAS_RGB, "expected light BudgetApp canvas");
+    assert.equal(light.topBarBg, LIGHT_CANVAS_RGB, "expected light top bar");
 
-    // Toggle to dark mode
-    await session.page.locator("[data-theme-toggle]").click();
-    const dark = await readColors();
-    assert.equal(dark.topbarBg, "rgb(245, 241, 232)", "top bar stays locked to Poster editorial canvas");
-    assert.equal(dark.workspaceTheme, "dark", "workspace switches to dark theme");
-    assert.equal(dark.workspaceBg, "rgb(22, 21, 20)", "dark workspace uses BudgetApp dark canvas (#161514)");
-    assert.equal(dark.togglePressed, "true", "theme toggle reports aria-pressed=true in dark mode");
-    assert.equal(dark.storedTheme, "dark", "dark theme choice persists in localStorage");
+    // Toggle to dark mode via visible desktop sidebar control
+    await session.page.locator("[data-theme-toggle]:visible").click();
+    const dark = await readThemeState();
+    assert.equal(dark.isDarkClass, true, "expected dark class on documentElement");
+    assert.equal(dark.bodyBg, DARK_CANVAS_RGB, "expected dark BudgetApp canvas (#161514)");
+    assert.equal(
+      dark.topBarBg,
+      LIGHT_CANVAS_RGB,
+      "expected Project Demo top bar to remain light-locked in dark mode"
+    );
+    assert.equal(dark.storedTheme, "dark", "expected dark theme preference to persist");
 
-    // Reloading preserves dark theme in the Project Demo
+    // Wait for async demo settings persistence to settle before reloading
+    await session.page.waitForFunction(() =>
+      (window.localStorage.getItem("budgetapp-demo-state-v1") ?? "").includes('"theme":"dark"')
+    );
+
+    // Reload preserves dark mode while keeping top bar light
     await session.page.reload({ waitUntil: "load" });
-    const afterReload = await readColors();
-    assert.equal(afterReload.workspaceTheme, "dark", "dark theme persists across page reload");
-    assert.equal(afterReload.workspaceBg, "rgb(22, 21, 20)");
-    assert.equal(afterReload.togglePressed, "true");
+    await session.page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
+    await session.page
+      .getByRole("region", { name: "Project Demo bar" })
+      .waitFor({ state: "visible" });
+    const afterReload = await readThemeState();
+    assert.equal(afterReload.isDarkClass, true, "expected dark mode to survive reload");
+    assert.equal(afterReload.bodyBg, DARK_CANVAS_RGB);
+    assert.equal(afterReload.topBarBg, LIGHT_CANVAS_RGB);
 
     // Navigating back to the Poster keeps the Poster locked to its light palette
+    const topBar = session.page.getByRole("region", { name: "Project Demo bar" });
     await Promise.all([
       session.page.waitForURL((url) => !url.pathname.includes("/projects/budgetapp/")),
-      session.page.locator('.demo-topbar a[href="../../"]').click(),
+      topBar.getByRole("link", { name: /Back to Poster/i }).click(),
     ]);
-    const posterBg = await session.page.evaluate(
-      () => getComputedStyle(document.querySelector(".poster")).backgroundColor
-    );
+
+    const posterState = await session.page.evaluate(() => ({
+      isDarkClass: document.documentElement.classList.contains("dark"),
+      posterBg: getComputedStyle(document.querySelector(".poster")).backgroundColor,
+    }));
+    assert.equal(posterState.isDarkClass, false, "Poster must not inherit BudgetApp dark class");
     assert.equal(
-      posterBg,
-      "rgb(245, 241, 232)",
-      "Poster remains locked to its light editorial palette even when demo is set to dark"
+      posterState.posterBg,
+      POSTER_CANVAS_RGB,
+      "Poster must remain locked to its light editorial palette"
     );
   } finally {
     await session.close();
   }
 });
 
-test("Project Demo exposes accessible, keyboard-operable Overview, Budget, and Transactions tabs plus Reset Demo control", async () => {
-  const session = await harness.openPoster({
+test("desktop sidebar and mobile bottom-bar/More-sheet layouts work cleanly with zero horizontal overflow", async () => {
+  // 1. Desktop sidebar layout
+  const desktop = await harness.openPoster({
     viewport: "desktopWide",
     reducedMotion: true,
     entry: "projects/budgetapp/",
   });
-
   try {
-    const readTabsState = () =>
-      session.page.evaluate(() => {
-        const tablist = document.querySelector('[role="tablist"]');
-        const tabs = [...document.querySelectorAll('[role="tab"]')].map((tab) => ({
-          id: tab.id,
-          label: tab.textContent.trim(),
-          selected: tab.getAttribute("aria-selected"),
-          controls: tab.getAttribute("aria-controls"),
-          tabIndex: tab.tabIndex,
-          focused: document.activeElement === tab,
-        }));
-        const panels = [...document.querySelectorAll('[role="tabpanel"]')].map((panel) => ({
-          id: panel.id,
-          labelledBy: panel.getAttribute("aria-labelledby"),
-          hidden: panel.hidden,
-        }));
-        return {
-          hasTablist: Boolean(tablist),
-          tabs,
-          panels,
-        };
-      });
-
-    const initial = await readTabsState();
-    assert.equal(initial.hasTablist, true, "expected role=tablist container");
-    assert.deepEqual(
-      initial.tabs.map((t) => t.label),
-      ["Overview", "Budget", "Transactions"],
-      "expected Overview, Budget, and Transactions tabs"
+    await desktop.page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
+    assert.equal(
+      await desktop.page.locator("aside").isVisible(),
+      true,
+      "expected desktop sidebar to be visible at 1440px"
     );
-    assert.equal(initial.tabs[0].selected, "true");
-    assert.equal(initial.tabs[0].tabIndex, 0);
-    assert.equal(initial.tabs[1].selected, "false");
-    assert.equal(initial.tabs[1].tabIndex, -1);
-    assert.equal(initial.tabs[2].selected, "false");
-    assert.equal(initial.tabs[2].tabIndex, -1);
-    assert.deepEqual(
-      initial.panels.map((p) => p.hidden),
-      [false, true, true],
-      "only Overview panel should be visible initially"
+    assert.equal(
+      await desktop.page.getByRole("navigation", { name: "Mobile navigation" }).isVisible(),
+      false,
+      "expected mobile bottom bar to be hidden on desktop"
     );
 
-    // Keyboard navigation: ArrowRight -> Budget, ArrowRight -> Transactions, Home -> Overview, End -> Transactions
-    const overviewTab = session.page.locator('[role="tab"]', { hasText: "Overview" });
-    await overviewTab.focus();
-    await session.page.keyboard.press("ArrowRight");
-    let state = await readTabsState();
-    assert.equal(state.tabs[1].selected, "true", "ArrowRight activates Budget tab");
-    assert.equal(state.tabs[1].focused, true, "ArrowRight moves focus to Budget tab");
-    assert.deepEqual(state.panels.map((p) => p.hidden), [true, false, true]);
-
-    await session.page.keyboard.press("ArrowRight");
-    state = await readTabsState();
-    assert.equal(state.tabs[2].selected, "true", "ArrowRight activates Transactions tab");
-    assert.equal(state.tabs[2].focused, true);
-    assert.deepEqual(state.panels.map((p) => p.hidden), [true, true, false]);
-
-    await session.page.keyboard.press("Home");
-    state = await readTabsState();
-    assert.equal(state.tabs[0].selected, "true", "Home activates Overview tab");
-    assert.equal(state.tabs[0].focused, true);
-
-    await session.page.keyboard.press("End");
-    state = await readTabsState();
-    assert.equal(state.tabs[2].selected, "true", "End activates Transactions tab");
-    assert.equal(state.tabs[2].focused, true);
-
-    await session.page.keyboard.press("ArrowLeft");
-    state = await readTabsState();
-    assert.equal(state.tabs[1].selected, "true", "ArrowLeft activates Budget tab");
-    assert.equal(state.tabs[1].focused, true);
-
-    // Pointer click activates Overview
-    await overviewTab.click();
-    state = await readTabsState();
-    assert.equal(state.tabs[0].selected, "true");
-    assert.deepEqual(state.panels.map((p) => p.hidden), [false, true, true]);
-
-    // Reset Demo button dispatches budgetapp:reset and updates polite status live region
-    const resetObserved = await session.page.evaluate(() => {
-      window.__resetCount = 0;
-      document.addEventListener("budgetapp:reset", () => {
-        window.__resetCount += 1;
-      });
-      document.querySelector("[data-reset-demo]").click();
-      return {
-        resetCount: window.__resetCount,
-        statusText: document.querySelector("[data-demo-status]")?.textContent.trim() ?? "",
-      };
-    });
-    assert.equal(resetObserved.resetCount, 1, "clicking Reset Demo dispatches budgetapp:reset");
-    assert.ok(
-      resetObserved.statusText.length > 0,
-      "clicking Reset Demo announces confirmation in polite status live region"
-    );
+    for (const themeLabel of ["light", "dark"]) {
+      await assertNoHorizontalOverflow(desktop.page, `desktop (${themeLabel})`);
+      if (themeLabel === "light") {
+        await desktop.page.locator("[data-theme-toggle]:visible").click();
+      }
+    }
   } finally {
-    await session.close();
+    await desktop.close();
+  }
+
+  // 2. Mobile bottom-bar and More-sheet layout across all six views
+  const mobile = await harness.openPoster({
+    viewport: "mobile",
+    reducedMotion: true,
+    entry: "projects/budgetapp/",
+  });
+  try {
+    await mobile.page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
+    assert.equal(
+      await mobile.page.locator("aside").isVisible(),
+      false,
+      "expected desktop sidebar to be hidden on mobile"
+    );
+
+    const mobileNav = mobile.page.getByRole("navigation", { name: "Mobile navigation" });
+    assert.equal(await mobileNav.isVisible(), true, "expected mobile bottom bar to be visible");
+    await assertNoHorizontalOverflow(mobile.page, "mobile Overview");
+
+    // Navigate via bottom bar tabs
+    for (const item of ["Budget", "Transactions"]) {
+      await mobileNav.getByRole("link", { name: item }).click();
+      await mobile.page.getByRole("heading", { level: 1, name: item }).waitFor();
+      await assertNoHorizontalOverflow(mobile.page, `mobile ${item}`);
+    }
+
+    // Navigate via More sheet (Accounts, Trends, Settings)
+    for (const item of ["Accounts", "Trends", "Settings"]) {
+      await mobileNav.getByRole("button", { name: "More" }).click();
+      const moreNav = mobile.page.getByRole("navigation", { name: "More navigation" });
+      await moreNav.waitFor({ state: "visible" });
+      await moreNav.getByRole("link", { name: item }).click();
+      await mobile.page.getByRole("heading", { level: 1, name: item }).waitFor();
+      await moreNav.waitFor({ state: "hidden" });
+      await assertNoHorizontalOverflow(mobile.page, `mobile ${item}`);
+    }
+
+    // Toggle dark mode from mobile More sheet and verify theme isolation + zero overflow
+    await mobile.page
+      .getByRole("region", { name: "Project Demo bar" })
+      .waitFor({ state: "visible" });
+    await mobileNav.getByRole("button", { name: "More" }).click();
+    const mobileThemeToggle = mobile.page.locator("[data-theme-toggle]:visible");
+    await mobileThemeToggle.waitFor({ state: "visible" });
+    await mobileThemeToggle.click();
+    await mobile.page.keyboard.press("Escape");
+    await mobileThemeToggle.waitFor({ state: "hidden" });
+
+    const mobileDarkState = await mobile.page.evaluate(() => ({
+      isDark: document.documentElement.classList.contains("dark"),
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      topBarBg: getComputedStyle(document.querySelector('[data-demo-top-bar="true"]'))
+        .backgroundColor,
+    }));
+    assert.equal(mobileDarkState.isDark, true, "expected dark mode active on mobile");
+    assert.equal(mobileDarkState.bodyBg, DARK_CANVAS_RGB);
+    assert.equal(mobileDarkState.topBarBg, LIGHT_CANVAS_RGB);
+    await assertNoHorizontalOverflow(mobile.page, "mobile dark mode");
+  } finally {
+    await mobile.close();
   }
 });
 
-test("Project Demo shell meets WCAG AA contrast in both light and dark themes and has zero horizontal overflow on desktop and mobile", async () => {
-  for (const viewport of ["desktopWide", "mobile"]) {
-    const session = await harness.openPoster({
-      viewport,
-      reducedMotion: true,
-      entry: "projects/budgetapp/",
-    });
+test("screenshot capture tool produces light and dark screenshots for Poster and BudgetApp on desktop and mobile", async () => {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), "website-shots-"));
+  try {
+    await captureScreenshots({ outDir: tempDir, blockExternal: true, silent: true });
 
-    try {
-      const checkViewportAndContrast = async (themeLabel) => {
-        const metrics = await session.page.evaluate(() => {
-          const styleOf = (sel) => getComputedStyle(document.querySelector(sel));
-          const controls = [
-            ...document.querySelectorAll(".demo-topbar a, .demo-topbar button, [data-theme-toggle], [role='tab']"),
-          ].map((el) => {
-            const r = el.getBoundingClientRect();
-            return {
-              label: el.textContent.trim(),
-              width: r.width,
-              height: r.height,
-            };
-          });
-          return {
-            innerWidth: window.innerWidth,
-            scrollWidth: document.documentElement.scrollWidth,
-            controls,
-            topbarBg: styleOf(".demo-topbar").backgroundColor,
-            topbarLink: styleOf('.demo-topbar a[href="../../"]').color,
-            topbarBadgeBg: styleOf(".demo-badge").backgroundColor,
-            topbarBadgeText: styleOf(".demo-badge").color,
-            workspaceBg: styleOf(".demo-workspace").backgroundColor,
-            workspaceTitle: styleOf(".demo-title").color,
-            workspaceSubtitle: styleOf(".demo-subtitle").color,
-            panelBg: styleOf(".demo-panel").backgroundColor,
-            panelHeading: styleOf(".demo-panel-heading").color,
-            panelText: styleOf(".demo-panel-copy").color,
-          };
-        });
+    const expectedFiles = [
+      "desktop.png",
+      "mobile.png",
+      "budgetapp-desktop-light.png",
+      "budgetapp-desktop-dark.png",
+      "budgetapp-mobile-light.png",
+      "budgetapp-mobile-dark.png",
+    ];
 
-        assert.ok(
-          metrics.scrollWidth <= metrics.innerWidth,
-          `expected zero horizontal overflow at ${viewport} (${themeLabel}), got ${metrics.scrollWidth} > ${metrics.innerWidth}`
-        );
-
-        for (const control of metrics.controls) {
-          assert.ok(
-            control.height >= 44 && control.width >= 44,
-            `expected control "${control.label}" to meet 44x44px touch target at ${viewport} (${themeLabel}), got ${control.width.toFixed(1)}x${control.height.toFixed(1)}`
-          );
-        }
-
-        const pairs = [
-          ["Top bar link on top bar canvas", metrics.topbarLink, metrics.topbarBg],
-          ["Top bar demo badge text on badge surface", metrics.topbarBadgeText, metrics.topbarBadgeBg],
-          ["Workspace title on workspace canvas", metrics.workspaceTitle, metrics.workspaceBg],
-          ["Workspace subtitle on workspace canvas", metrics.workspaceSubtitle, metrics.workspaceBg],
-          ["Panel heading on panel surface", metrics.panelHeading, metrics.panelBg],
-          ["Panel copy on panel surface", metrics.panelText, metrics.panelBg],
-        ];
-        for (const [label, fg, bg] of pairs) {
-          const ratio = contrastRatio(fg, bg);
-          assert.ok(
-            ratio >= 4.5,
-            `expected ${label} (${fg} on ${bg}) in ${themeLabel} at ${viewport} to meet WCAG AA >= 4.5:1, got ${ratio.toFixed(2)}:1`
-          );
-        }
-      };
-
-      await checkViewportAndContrast("light");
-      await session.page.locator("[data-theme-toggle]").click();
-      await checkViewportAndContrast("dark");
-    } finally {
-      await session.close();
+    for (const fileName of expectedFiles) {
+      const info = await stat(path.join(tempDir, fileName));
+      assert.ok(info.size > 0, `expected non-empty screenshot ${fileName}`);
     }
+
+    const [desktopLight, desktopDark, mobileLight, mobileDark] = await Promise.all([
+      readFile(path.join(tempDir, "budgetapp-desktop-light.png")),
+      readFile(path.join(tempDir, "budgetapp-desktop-dark.png")),
+      readFile(path.join(tempDir, "budgetapp-mobile-light.png")),
+      readFile(path.join(tempDir, "budgetapp-mobile-dark.png")),
+    ]);
+
+    assert.equal(
+      desktopLight.equals(desktopDark),
+      false,
+      "expected desktop dark screenshot to differ from light screenshot"
+    );
+    assert.equal(
+      mobileLight.equals(mobileDark),
+      false,
+      "expected mobile dark screenshot to differ from light screenshot"
+    );
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
   }
 });

@@ -1,0 +1,1 @@
+function r(t){const n=t.getFullYear(),a=String(t.getMonth()+1).padStart(2,"0");return`${n}-${a}`}function e(t){const[n,a]=t.split("-").map(Number);return new Date(Date.UTC(n,a,0)).getUTCDate()}function o(t,n){const a=Math.max(1,Math.min(n,e(t)));return`${t}-${String(a).padStart(2,"0")}`}export{o as c,r as f};
