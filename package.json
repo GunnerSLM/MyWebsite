@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "lint:css": "node tools/lint-css.mjs",
+    "sync:budgetapp-demo": "node tools/sync-budgetapp-demo.mjs",
     "test": "node tools/lint-css.mjs && node --test tests/*.test.mjs",
     "preview:shots": "node tools/capture-screenshots.mjs",
     "prepare": "git config core.hooksPath .githooks"
