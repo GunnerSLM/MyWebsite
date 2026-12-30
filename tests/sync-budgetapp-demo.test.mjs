@@ -121,6 +121,37 @@ test("syncBudgetAppDemo resolves upstream directory from BUDGETAPP_DIR and falls
   }
 });
 
+test("syncBudgetAppDemo falls back to ../budgetapp next to main checkout when run from a linked worktree", async () => {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "website-sync-worktree-"));
+  const mainCheckout = path.join(tempRoot, "projects", "website");
+  const mainSiblingUpstream = path.join(tempRoot, "projects", "budgetapp");
+  const linkedWorktree = path.join(tempRoot, "worktrees", "ticket-branch");
+  const targetDir = path.join(linkedWorktree, "projects", "budgetapp");
+
+  await mkdir(mainCheckout, { recursive: true });
+  await mkdir(mainSiblingUpstream, { recursive: true });
+  await mkdir(linkedWorktree, { recursive: true });
+
+  const buildCalls = [];
+
+  try {
+    await syncBudgetAppDemo({
+      repoRoot: linkedWorktree,
+      targetDir,
+      env: {},
+      resolveMainCheckout: async () => mainCheckout,
+      runBuild: async (cwd) => {
+        buildCalls.push(cwd);
+        await writeFixtureFile(cwd, "client/dist/index.html", "<!doctype html><title>Demo</title>");
+      },
+    });
+
+    assert.deepEqual(buildCalls, [path.resolve(mainSiblingUpstream)]);
+  } finally {
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
 test("syncBudgetAppDemo removes stale files and excludes sw.js and manifest.webmanifest", async () => {
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "website-sync-clean-"));
   const upstreamDir = path.join(tempRoot, "budgetapp");

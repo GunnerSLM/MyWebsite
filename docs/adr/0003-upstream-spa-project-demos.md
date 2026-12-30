@@ -13,3 +13,4 @@ Build interactive **Project Demo** pages (starting with `projects/budgetapp/`) d
 
 - Demo builds use `HashRouter` and `base: './'` (with service worker registration disabled) so navigation and reloads work identically at `/` and `/MyWebsite/projects/budgetapp/`.
 - Updating a synced **Project Demo** requires running the local sync script and committing the refreshed static bundle in `MyWebsite`.
+- When authoring or updating Playwright E2E tests for a synced **Project Demo**, inspect the unminified upstream source (`$BUDGETAPP_DIR/client/src/`) for accessible roles and labels rather than probing the compiled bundle.

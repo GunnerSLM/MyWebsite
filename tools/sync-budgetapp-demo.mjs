@@ -3,6 +3,8 @@ import { cp, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises"
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { resolveMainCheckoutRoot } from "./ensure-worktree-deps.mjs";
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_REPO_ROOT = path.resolve(__dirname, "..");
@@ -33,7 +35,12 @@ function defaultRunBuild(upstreamDir) {
   });
 }
 
-function resolveUpstreamDir({ upstreamDir, env, repoRoot }) {
+async function resolveUpstreamDir({
+  upstreamDir,
+  env,
+  repoRoot,
+  resolveMainCheckout = resolveMainCheckoutRoot,
+}) {
   if (typeof upstreamDir === "string" && upstreamDir.trim()) {
     return path.resolve(repoRoot, upstreamDir.trim());
   }
@@ -43,7 +50,20 @@ function resolveUpstreamDir({ upstreamDir, env, repoRoot }) {
     return path.resolve(repoRoot, envDir);
   }
 
-  return path.resolve(repoRoot, "..", "budgetapp");
+  const siblingDir = path.resolve(repoRoot, "..", "budgetapp");
+  if (await isDirectory(siblingDir)) {
+    return siblingDir;
+  }
+
+  const mainCheckoutRoot = await resolveMainCheckout(repoRoot);
+  if (mainCheckoutRoot && path.resolve(mainCheckoutRoot) !== path.resolve(repoRoot)) {
+    const mainSiblingDir = path.resolve(mainCheckoutRoot, "..", "budgetapp");
+    if (await isDirectory(mainSiblingDir)) {
+      return mainSiblingDir;
+    }
+  }
+
+  return siblingDir;
 }
 
 async function statOrNull(targetPath) {
@@ -103,12 +123,14 @@ export async function syncBudgetAppDemo({
   repoRoot = DEFAULT_REPO_ROOT,
   env = process.env,
   runBuild = defaultRunBuild,
+  resolveMainCheckout = resolveMainCheckoutRoot,
 } = {}) {
   const resolvedRepoRoot = path.resolve(repoRoot);
-  const resolvedUpstream = resolveUpstreamDir({
+  const resolvedUpstream = await resolveUpstreamDir({
     upstreamDir,
     env,
     repoRoot: resolvedRepoRoot,
+    resolveMainCheckout,
   });
   const resolvedTarget = path.resolve(targetDir);
   const distDir = path.join(resolvedUpstream, "client", "dist");
