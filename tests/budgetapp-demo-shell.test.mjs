@@ -232,6 +232,11 @@ test("dark/light theme toggle persists in BudgetApp while keeping the top bar an
     );
     assert.equal(dark.storedTheme, "dark", "expected dark theme preference to persist");
 
+    // Wait for async demo settings persistence to settle before reloading
+    await session.page.waitForFunction(() =>
+      (window.localStorage.getItem("budgetapp-demo-state-v1") ?? "").includes('"theme":"dark"')
+    );
+
     // Reload preserves dark mode while keeping top bar light
     await session.page.reload({ waitUntil: "load" });
     await session.page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
