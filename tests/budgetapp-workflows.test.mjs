@@ -11,6 +11,108 @@ function parseCurrency(text) {
   return Number(match[0].replace(/[$,]/g, ""));
 }
 
+async function waitForMainCurrency(
+  page,
+  pattern,
+  expected,
+  { comparison = "equals" } = {}
+) {
+  await page.waitForFunction(
+    ({ source, flags, target, cmp }) => {
+      const text = document.querySelector("main")?.innerText ?? "";
+      const match = text.match(new RegExp(source, flags));
+      if (!match) return false;
+      const current = Number(match[1].replace(/,/g, ""));
+      return cmp === "gt" ? current > target : Math.abs(current - target) < 0.01;
+    },
+    {
+      source: pattern.source,
+      flags: pattern.flags,
+      target: expected,
+      cmp: comparison,
+    }
+  );
+}
+
+async function addTransaction(
+  page,
+  {
+    trigger = "button",
+    type = "expense",
+    amount,
+    payee,
+    description,
+    category,
+    fromAccount,
+    toAccount,
+  }
+) {
+  if (trigger === "shortcut") {
+    await page.locator("h1").click();
+    await page.keyboard.press("n");
+  } else if (trigger === "transferButton") {
+    await page.locator("main").getByRole("button", { name: /^Transfer$/i }).click();
+  } else {
+    await page.locator("aside").getByRole("button", { name: /Add Transaction/i }).click();
+  }
+
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor({ state: "visible" });
+
+  if (trigger !== "transferButton" && type !== "expense") {
+    await dialog.getByRole("button", { name: new RegExp(`^${type}$`, "i") }).click();
+  }
+
+  await dialog.getByLabel(/Amount/i).fill(amount);
+  if (fromAccount) {
+    await dialog.getByLabel(/From Account/i).selectOption({ label: fromAccount });
+  }
+  if (toAccount) {
+    await dialog.getByLabel(/To Account/i).selectOption({ label: toAccount });
+  }
+  if (payee) {
+    await dialog.getByLabel(/Payee/i).fill(payee);
+  }
+  if (description) {
+    await dialog.getByLabel(/Description/i).fill(description);
+  }
+  if (category) {
+    await dialog.getByLabel(/Category/i).selectOption({ label: category });
+  }
+
+  await dialog.getByRole("button", { name: /Save Transaction/i }).click();
+  await dialog.waitFor({ state: "hidden" });
+}
+
+async function editCategoryLimit(page, categoryName, delta) {
+  const main = page.locator("main");
+  const row = main
+    .locator("div")
+    .filter({ has: page.getByRole("button", { name: `Edit ${categoryName} category` }) })
+    .filter({ has: page.locator("button", { hasText: /^\$[\d,]+\.\d{2}$/ }) })
+    .last();
+  const limitButton = row
+    .locator("button")
+    .filter({ hasText: /^\$[\d,]+\.\d{2}$/ })
+    .first();
+  const oldLimit = parseCurrency(await limitButton.innerText());
+  const newLimit = oldLimit + delta;
+
+  await limitButton.click();
+  const inlineInput = row.locator("input").first();
+  await inlineInput.waitFor({ state: "visible" });
+  await inlineInput.fill(String(newLimit));
+  await inlineInput.press("Enter");
+
+  return { row, oldLimit, newLimit };
+}
+
+function getPreviousYearMonth() {
+  const now = new Date();
+  const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}`;
+}
+
 test.before(async () => {
   harness = await createPosterHarness();
 });
@@ -68,11 +170,15 @@ test("Overview displays current-month KPIs, uncategorized indicator, spending br
     const donutSlices = await donutChart.locator("path.recharts-sector").count();
     assert.ok(donutSlices >= 3, `expected >= 3 spending donut slices, got ${donutSlices}`);
 
-    // 4. Recent Activity list
+    // 4. Budget Snapshot section
+    await page.getByRole("heading", { level: 2, name: "Budget Snapshot" }).waitFor();
+    await main.getByText(/Categories closest to or over limit/i).waitFor({ state: "visible" });
+
+    // 5. Recent Activity list
     await page.getByRole("heading", { level: 2, name: "Recent Activity" }).waitFor();
     await main.getByRole("button", { name: /Trader Joe's/i }).first().waitFor({ state: "visible" });
 
-    // 5. Upcoming Bills & Income with one-click logging
+    // 6. Upcoming Bills & Income with one-click logging
     await page.getByRole("heading", { level: 2, name: "Upcoming Bills & Income" }).waitFor();
     const billRow = main
       .locator("div")
@@ -86,16 +192,7 @@ test("Overview displays current-month KPIs, uncategorized indicator, spending br
     await billRow.getByRole("button", { name: "Log", exact: true }).click();
 
     // Verify KPIs update by the logged bill amount
-    await page.waitForFunction(
-      ({ prevSpent, delta }) => {
-        const text = document.querySelector("main")?.innerText ?? "";
-        const match = text.match(/Spent[\s\S]*?\$([\d,]+\.\d{2})/);
-        if (!match) return false;
-        const current = Number(match[1].replace(/,/g, ""));
-        return Math.abs(current - (prevSpent + delta)) < 0.01;
-      },
-      { prevSpent: initialSpent, delta: billAmount }
-    );
+    await waitForMainCurrency(page, /Spent[\s\S]*?\$([\d,]+\.\d{2})/, initialSpent + billAmount);
 
     const updatedSpent = await readKpi("Spent");
     const updatedRemaining = await readKpi("Budget Remaining");
@@ -140,6 +237,21 @@ test("Budget supports month switching, grouped Expense/Income/Sinking Fund categ
       await page.getByRole("heading", { level: 2, name: groupName }).waitFor({ state: "visible" });
     }
 
+    // Verify Budget Allocation donut chart is populated
+    await page.getByRole("heading", { level: 2, name: "Budget Allocation" }).waitFor();
+    const allocationChart = main.locator("svg.recharts-surface").first();
+    await allocationChart.waitFor({ state: "visible" });
+    const allocationBox = await allocationChart.boundingBox();
+    assert.ok(
+      allocationBox && allocationBox.width > 80 && allocationBox.height > 80,
+      `expected populated Budget Allocation donut SVG, got ${JSON.stringify(allocationBox)}`
+    );
+    const allocationSlices = await allocationChart.locator("path.recharts-sector").count();
+    assert.ok(
+      allocationSlices >= 3,
+      `expected >= 3 Budget Allocation donut slices, got ${allocationSlices}`
+    );
+
     // Verify rollover carryover is shown in summary and in Sinking Funds
     await main.getByText(/\+\s*\$[\d,]+\.\d{2}\s+rollover/i).waitFor({ state: "visible" });
 
@@ -182,32 +294,12 @@ test("Budget supports month switching, grouped Expense/Income/Sinking Fund categ
     await main.getByText(currentMonthLabel, { exact: true }).first().waitFor({ state: "visible" });
 
     // Find Travel Fund's inline limit button and increase by $100
-    const travelRow = main
-      .locator("div")
-      .filter({ has: page.getByRole("button", { name: "Edit Travel Fund category" }) })
-      .filter({ has: page.locator("button", { hasText: /^\$[\d,]+\.\d{2}$/ }) })
-      .last();
-    const limitButton = travelRow
-      .locator("button")
-      .filter({ hasText: /^\$[\d,]+\.\d{2}$/ })
-      .first();
-    const oldLimit = parseCurrency(await limitButton.innerText());
-    const newLimit = oldLimit + 100;
-
-    await limitButton.click();
-    const inlineInput = travelRow.locator("input").first();
-    await inlineInput.waitFor({ state: "visible" });
-    await inlineInput.fill(String(newLimit));
-    await inlineInput.press("Enter");
+    await editCategoryLimit(page, "Travel Fund", 100);
 
     // Verify current month's Monthly Budget increased by $100
-    await page.waitForFunction(
-      (expected) => {
-        const text = document.querySelector("main")?.innerText ?? "";
-        const match = text.match(/Monthly Budget\s*\$([\d,]+\.\d{2})/);
-        if (!match) return false;
-        return Math.abs(Number(match[1].replace(/,/g, "")) - expected) < 0.01;
-      },
+    await waitForMainCurrency(
+      page,
+      /Monthly Budget\s*\$([\d,]+\.\d{2})/,
       initialMonthlyBudget + 100
     );
 
@@ -219,13 +311,9 @@ test("Budget supports month switching, grouped Expense/Income/Sinking Fund categ
 
     // Navigate to next month and verify downstream rollover carryover increased by $100
     await main.getByRole("button", { name: "Next month" }).click();
-    await page.waitForFunction(
-      (expected) => {
-        const text = document.querySelector("main")?.innerText ?? "";
-        const match = text.match(/Monthly Budget\s*\$([\d,]+\.\d{2})/);
-        if (!match) return false;
-        return Math.abs(Number(match[1].replace(/,/g, "")) - expected) < 0.01;
-      },
+    await waitForMainCurrency(
+      page,
+      /Monthly Budget\s*\$([\d,]+\.\d{2})/,
       nextMonthBudgetBefore + 100
     );
 
@@ -252,50 +340,51 @@ test("Transactions & Quick-Add support search/filter, drawer edit/split/rule/del
     const main = page.locator("main");
 
     // 1. Quick-Add via button: Expense
-    await page.locator("aside").getByRole("button", { name: /Add Transaction/i }).click();
-    let dialog = page.getByRole("dialog");
-    await dialog.waitFor({ state: "visible" });
-    await dialog.getByLabel(/Amount/i).fill("40.00");
-    await dialog.getByLabel(/Payee/i).fill("Workflow Expense Coffee");
-    await dialog.getByLabel(/Category/i).selectOption({ label: "Coffee & Cafes" });
-    await dialog.getByRole("button", { name: /Save Transaction/i }).click();
-    await dialog.waitFor({ state: "hidden" });
+    await addTransaction(page, {
+      trigger: "button",
+      type: "expense",
+      amount: "40.00",
+      payee: "Workflow Expense Coffee",
+      category: "Coffee & Cafes",
+    });
     await main.getByText("Workflow Expense Coffee").first().waitFor({ state: "visible" });
 
     // 2. Quick-Add via 'N' keyboard shortcut: Income
-    await page.locator("h1").click();
-    await page.keyboard.press("n");
-    dialog = page.getByRole("dialog");
-    await dialog.waitFor({ state: "visible" });
-    await dialog.getByRole("button", { name: /^income$/i }).click();
-    await dialog.getByLabel(/Amount/i).fill("250.00");
-    await dialog.getByLabel(/Payee/i).fill("Workflow Bonus Income");
-    await dialog.getByLabel(/Category/i).selectOption({ label: "Freelance & Side Projects" });
-    await dialog.getByRole("button", { name: /Save Transaction/i }).click();
-    await dialog.waitFor({ state: "hidden" });
+    await addTransaction(page, {
+      trigger: "shortcut",
+      type: "income",
+      amount: "250.00",
+      payee: "Workflow Bonus Income",
+      category: "Freelance & Side Projects",
+    });
     await main.getByText("Workflow Bonus Income").first().waitFor({ state: "visible" });
 
     // 3. Quick-Add via 'N' keyboard shortcut: Transfer
-    await page.locator("h1").click();
-    await page.keyboard.press("n");
-    dialog = page.getByRole("dialog");
-    await dialog.waitFor({ state: "visible" });
-    await dialog.getByRole("button", { name: /^transfer$/i }).click();
-    await dialog.getByLabel(/Amount/i).fill("125.00");
-    await dialog.getByLabel(/From Account/i).selectOption({ label: "Primary Checking" });
-    await dialog.getByLabel(/To Account/i).selectOption({ label: "High-Yield Savings" });
-    await dialog.getByLabel(/Description/i).fill("Workflow Savings Transfer");
-    await dialog.getByRole("button", { name: /Save Transaction/i }).click();
-    await dialog.waitFor({ state: "hidden" });
+    await addTransaction(page, {
+      trigger: "shortcut",
+      type: "transfer",
+      amount: "125.00",
+      fromAccount: "Primary Checking",
+      toAccount: "High-Yield Savings",
+      description: "Workflow Savings Transfer",
+    });
     await main.getByText("Workflow Savings Transfer").first().waitFor({ state: "visible" });
 
-    // 4. Search and filter controls
+    // 4. Search and filter controls (search, month, category, account, uncategorized, transfers)
     const searchInput = main.getByRole("textbox", { name: "Search payee or notes" });
     await searchInput.fill("Workflow Expense");
     await main.getByText("Workflow Bonus Income").waitFor({ state: "hidden" });
     await main.getByText("Workflow Expense Coffee").first().waitFor({ state: "visible" });
     await searchInput.fill("");
     await main.getByText("Workflow Bonus Income").first().waitFor({ state: "visible" });
+
+    // Month filter
+    const monthFilter = main.getByLabel("Filter by month");
+    await monthFilter.fill(getPreviousYearMonth());
+    await main.getByText("Workflow Expense Coffee").waitFor({ state: "hidden" });
+    await main.getByText(/Trader Joe's/i).first().waitFor({ state: "visible" });
+    await monthFilter.fill("");
+    await main.getByText("Workflow Expense Coffee").first().waitFor({ state: "visible" });
 
     // Category filter
     const categoryFilter = main.getByLabel("Filter by category");
@@ -448,25 +537,46 @@ test("Accounts shows cash/credit balance summaries with transfer entry, and Tren
     const checkingBefore = await readAccountBalance("Primary Checking");
     const savingsBefore = await readAccountBalance("High-Yield Savings");
 
-    // 2. Transfer entry from Accounts
-    await main.getByRole("button", { name: /^Transfer$/i }).click();
-    const dialog = page.getByRole("dialog");
-    await dialog.waitFor({ state: "visible" });
-    await dialog.getByLabel(/Amount/i).fill("200.00");
-    await dialog.getByLabel(/From Account/i).selectOption({ label: "Primary Checking" });
-    await dialog.getByLabel(/To Account/i).selectOption({ label: "High-Yield Savings" });
-    await dialog.getByLabel(/Description/i).fill("Accounts E2E Transfer");
-    await dialog.getByRole("button", { name: /Save Transaction/i }).click();
-    await dialog.waitFor({ state: "hidden" });
+    // 2. Add and edit an account on Accounts
+    await main.getByRole("button", { name: "Add Account", exact: true }).click();
+    const accountDialog = page.getByRole("dialog");
+    await accountDialog.waitFor({ state: "visible" });
+    await accountDialog.getByLabel(/Account Name/i).fill("Emergency Fund");
+    await accountDialog.getByLabel(/Account Type/i).selectOption({ label: "Savings" });
+    await accountDialog.getByPlaceholder("0.00").fill("500.00");
+    await accountDialog.getByRole("button", { name: /Create Account/i }).click();
+    await accountDialog.waitFor({ state: "hidden" });
 
-    await page.waitForFunction(
-      ({ expected }) => {
-        const text = document.querySelector("main")?.innerText ?? "";
-        const match = text.match(/Primary Checking[\s\S]*?\$([\d,]+\.\d{2})/);
-        if (!match) return false;
-        return Math.abs(Number(match[1].replace(/,/g, "")) - expected) < 0.01;
-      },
-      { expected: checkingBefore - 200 }
+    await main.getByText("Emergency Fund", { exact: true }).waitFor({ state: "visible" });
+    await waitForMainCurrency(page, /Total Cash\s*\$([\d,]+\.\d{2})/, initialCash + 500);
+    const cashAfterAdd = await readSummaryCard("Total Cash");
+    const netAfterAdd = await readSummaryCard("Net Balance");
+    assert.ok(
+      Math.abs(cashAfterAdd - (initialCash + 500)) < 0.01,
+      `expected Total Cash to increase by $500 after adding Emergency Fund, got ${cashAfterAdd}`
+    );
+
+    await main.getByRole("button", { name: "Edit Emergency Fund", exact: true }).click();
+    await accountDialog.waitFor({ state: "visible" });
+    await accountDialog.getByLabel(/Account Name/i).fill("Emergency Reserve");
+    await accountDialog.getByRole("button", { name: /Save Changes|Update Account/i }).click();
+    await accountDialog.waitFor({ state: "hidden" });
+    await main.getByText("Emergency Reserve", { exact: true }).waitFor({ state: "visible" });
+
+    // 3. Transfer entry from Accounts
+    await addTransaction(page, {
+      trigger: "transferButton",
+      type: "transfer",
+      amount: "200.00",
+      fromAccount: "Primary Checking",
+      toAccount: "High-Yield Savings",
+      description: "Accounts E2E Transfer",
+    });
+
+    await waitForMainCurrency(
+      page,
+      /Primary Checking[\s\S]*?\$([\d,]+\.\d{2})/,
+      checkingBefore - 200
     );
 
     const checkingAfter = await readAccountBalance("Primary Checking");
@@ -483,15 +593,15 @@ test("Accounts shows cash/credit balance summaries with transfer entry, and Tren
       `expected High-Yield Savings to increase by $200 (${savingsBefore} -> ${savingsAfter})`
     );
     assert.ok(
-      Math.abs(cashAfter - initialCash) < 0.01,
+      Math.abs(cashAfter - cashAfterAdd) < 0.01,
       `expected Total Cash to stay unchanged after cash-to-cash transfer`
     );
     assert.ok(
-      Math.abs(netAfter - initialNet) < 0.01,
+      Math.abs(netAfter - netAfterAdd) < 0.01,
       `expected Net Balance to stay unchanged after transfer`
     );
 
-    // 3. Navigate to Trends and verify 6-month and 12-month charts
+    // 4. Navigate to Trends and verify 6-month, 12-month, and By-Account charts
     await page.locator("aside").getByRole("link", { name: "Trends", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: "Trends" }).waitFor();
     await page.getByRole("heading", { level: 2, name: "Monthly Cashflow" }).waitFor();
@@ -516,17 +626,17 @@ test("Accounts shows cash/credit balance summaries with transfer entry, and Tren
     assert.ok(sixMonthSpent > 0, `expected positive 6-month Total Spent, got ${sixMonthSpent}`);
     await assertPopulatedCharts("6 Months");
 
+    // Toggle By Account overlay and verify the chart renders populated account series
+    const byAccountButton = main.getByRole("button", { name: "By Account", exact: true });
+    await byAccountButton.click();
+    await assertPopulatedCharts("By Account");
+    await main.getByRole("button", { name: "Cashflow", exact: true }).click();
+
     // Switch to 12 Months
     await main.getByRole("button", { name: "12 Months", exact: true }).click();
-    await page.waitForFunction(
-      (prevIncome) => {
-        const text = document.querySelector("main")?.innerText ?? "";
-        const match = text.match(/Total Income\s*\$([\d,]+\.\d{2})/);
-        if (!match) return false;
-        return Number(match[1].replace(/,/g, "")) > prevIncome;
-      },
-      sixMonthIncome
-    );
+    await waitForMainCurrency(page, /Total Income\s*\$([\d,]+\.\d{2})/, sixMonthIncome, {
+      comparison: "gt",
+    });
 
     const twelveMonthIncome = await readSummaryCard("Total Income");
     const twelveMonthSpent = await readSummaryCard("Total Spent");
@@ -672,37 +782,24 @@ test("Mutations persist in localStorage across page reload and Reset Demo restor
     const main = page.locator("main");
 
     // 1. Mutate Transactions via Quick-Add
-    await page.locator("aside").getByRole("button", { name: /Add Transaction/i }).click();
-    const dialog = page.getByRole("dialog");
-    await dialog.waitFor({ state: "visible" });
-    await dialog.getByLabel(/Amount/i).fill("18.75");
-    await dialog.getByLabel(/Payee/i).fill("Persistence Sentinel Espresso");
-    await dialog.getByLabel(/Category/i).selectOption({ label: "Coffee & Cafes" });
-    await dialog.getByRole("button", { name: /Save Transaction/i }).click();
-    await dialog.waitFor({ state: "hidden" });
+    await addTransaction(page, {
+      trigger: "button",
+      type: "expense",
+      amount: "18.75",
+      payee: "Persistence Sentinel Espresso",
+      category: "Coffee & Cafes",
+    });
     await main.getByText("Persistence Sentinel Espresso").first().waitFor({ state: "visible" });
 
     // 2. Mutate Budget inline monthly limit (Groceries: $600 -> $650)
     await page.locator("aside").getByRole("link", { name: "Budget", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: "Budget" }).waitFor();
 
-    const groceriesRow = main
-      .locator("div")
-      .filter({ has: page.getByRole("button", { name: "Edit Groceries category" }) })
-      .filter({ has: page.locator("button", { hasText: /^\$[\d,]+\.\d{2}$/ }) })
-      .last();
-    const groceriesLimitBtn = groceriesRow
-      .locator("button")
-      .filter({ hasText: /^\$[\d,]+\.\d{2}$/ })
-      .first();
-    const originalGroceriesLimit = parseCurrency(await groceriesLimitBtn.innerText());
-    const mutatedGroceriesLimit = originalGroceriesLimit + 50;
-
-    await groceriesLimitBtn.click();
-    const inlineInput = groceriesRow.locator("input").first();
-    await inlineInput.waitFor({ state: "visible" });
-    await inlineInput.fill(String(mutatedGroceriesLimit));
-    await inlineInput.press("Enter");
+    const {
+      row: groceriesRow,
+      oldLimit: originalGroceriesLimit,
+      newLimit: mutatedGroceriesLimit,
+    } = await editCategoryLimit(page, "Groceries", 50);
     await groceriesRow
       .getByRole("button", { name: `$${mutatedGroceriesLimit.toFixed(2)}` })
       .waitFor({ state: "visible" });

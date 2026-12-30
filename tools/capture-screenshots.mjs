@@ -40,6 +40,15 @@ async function discoverDemoEntries(rootDir) {
   return demos.sort((a, b) => a.slug.localeCompare(b.slug));
 }
 
+async function waitForDemoReady(page) {
+  await page.locator("h1").first().waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+  const topBar = page.locator('[data-demo-top-bar="true"]').first();
+  if ((await topBar.count()) > 0) {
+    await topBar.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+  }
+  await page.evaluate(() => document.fonts?.ready);
+}
+
 async function toggleDemoTheme(page) {
   const visibleToggle = page.locator("[data-theme-toggle]:visible").first();
   if ((await visibleToggle.count()) > 0) {
@@ -51,10 +60,17 @@ async function toggleDemoTheme(page) {
   if ((await moreButton.count()) > 0 && (await moreButton.isVisible())) {
     await moreButton.click();
     const sheetToggle = page.locator("[data-theme-toggle]:visible").first();
-    await sheetToggle.waitFor({ state: "visible", timeout: 5000 });
+    const toggleAppeared = await sheetToggle
+      .waitFor({ state: "visible", timeout: 2000 })
+      .then(() => true)
+      .catch(() => false);
+    if (!toggleAppeared) {
+      await page.keyboard.press("Escape").catch(() => {});
+      return false;
+    }
     await sheetToggle.click();
     await page.keyboard.press("Escape");
-    await sheetToggle.waitFor({ state: "hidden", timeout: 5000 });
+    await sheetToggle.waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
     return true;
   }
 
@@ -105,13 +121,7 @@ export async function captureScreenshots({
           blockExternal,
         });
         try {
-          await page.locator("h1").first().waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
-          await page
-            .locator('[data-demo-top-bar="true"]')
-            .first()
-            .waitFor({ state: "visible", timeout: 5000 })
-            .catch(() => {});
-          await page.evaluate(() => document.fonts?.ready);
+          await waitForDemoReady(page);
           const lightPath = path.join(resolvedOutDir, `${demo.slug}-${shot.label}-light.png`);
           await page.screenshot({ path: lightPath, fullPage: true });
           log(lightPath);

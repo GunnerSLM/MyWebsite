@@ -22,6 +22,17 @@ const SIX_VIEWS = [
 
 let harness;
 
+async function assertNoHorizontalOverflow(page, context) {
+  const { innerWidth, scrollWidth } = await page.evaluate(() => ({
+    innerWidth: window.innerWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+  }));
+  assert.ok(
+    scrollWidth <= innerWidth,
+    `expected zero horizontal overflow on ${context}, got ${scrollWidth} > ${innerWidth}`
+  );
+}
+
 test.before(async () => {
   harness = await createPosterHarness();
 });
@@ -148,6 +159,71 @@ test("HashRouter navigates across all six views and survives full browser reload
     );
   } finally {
     await session.close();
+  }
+});
+
+test("HashRouter deep-link and reload work under /MyWebsite/ base path with zero errors", async () => {
+  const prefixedHarness = await createPosterHarness({ basePrefix: "/MyWebsite" });
+  const session = await prefixedHarness.openPoster({
+    viewport: "desktopWide",
+    reducedMotion: true,
+    entry: "projects/budgetapp/#/transactions",
+  });
+
+  const pageErrors = [];
+  const failedLocalResponses = [];
+  session.page.on("pageerror", (err) => pageErrors.push(err.message));
+  session.page.on("response", (res) => {
+    if (res.url().startsWith(prefixedHarness.baseUrl) && res.status() >= 400) {
+      failedLocalResponses.push(`${res.status()} ${res.url()}`);
+    }
+  });
+
+  try {
+    await session.page.getByRole("heading", { level: 1, name: "Transactions" }).waitFor();
+    const initialLocation = await session.page.evaluate(() => ({
+      pathname: window.location.pathname,
+      hash: window.location.hash,
+    }));
+    assert.match(
+      initialLocation.pathname,
+      /^\/MyWebsite\/projects\/budgetapp\/(?:index\.html)?$/,
+      `expected /MyWebsite/projects/budgetapp/ pathname, got "${initialLocation.pathname}"`
+    );
+    assert.equal(initialLocation.hash, "#/transactions");
+
+    // Reload directly on deep-linked hash route under /MyWebsite/
+    await session.page.reload({ waitUntil: "load" });
+    await session.page.getByRole("heading", { level: 1, name: "Transactions" }).waitFor();
+    assert.equal(await session.page.evaluate(() => window.location.hash), "#/transactions");
+
+    // Navigate to another route and reload again
+    await session.page.locator("aside").getByRole("link", { name: "Settings", exact: true }).click();
+    await session.page.getByRole("heading", { level: 1, name: "Settings" }).waitFor();
+    await session.page.reload({ waitUntil: "load" });
+    await session.page.getByRole("heading", { level: 1, name: "Settings" }).waitFor();
+    assert.equal(await session.page.evaluate(() => window.location.hash), "#/settings");
+
+    // Back to Poster resolves cleanly under /MyWebsite/
+    const topBar = session.page.getByRole("region", { name: "Project Demo bar" });
+    await Promise.all([
+      session.page.waitForURL((url) => url.pathname === "/MyWebsite/" || url.pathname === "/MyWebsite/index.html"),
+      topBar.getByRole("link", { name: /Back to Poster/i }).click(),
+    ]);
+    assert.equal(
+      (await session.page.locator("#nameplate-name").textContent())?.trim(),
+      "Gunner"
+    );
+
+    assert.deepEqual(pageErrors, [], `expected zero page errors, got: ${pageErrors.join("; ")}`);
+    assert.deepEqual(
+      failedLocalResponses,
+      [],
+      `expected zero local 4xx/5xx responses under /MyWebsite/, got: ${failedLocalResponses.join("; ")}`
+    );
+  } finally {
+    await session.close();
+    await prefixedHarness.close();
   }
 });
 
@@ -291,14 +367,7 @@ test("desktop sidebar and mobile bottom-bar/More-sheet layouts work cleanly with
     );
 
     for (const themeLabel of ["light", "dark"]) {
-      const overflow = await desktop.page.evaluate(() => ({
-        innerWidth: window.innerWidth,
-        scrollWidth: document.documentElement.scrollWidth,
-      }));
-      assert.ok(
-        overflow.scrollWidth <= overflow.innerWidth,
-        `expected zero horizontal overflow on desktop (${themeLabel}), got ${overflow.scrollWidth} > ${overflow.innerWidth}`
-      );
+      await assertNoHorizontalOverflow(desktop.page, `desktop (${themeLabel})`);
       if (themeLabel === "light") {
         await desktop.page.locator("[data-theme-toggle]:visible").click();
       }
@@ -307,7 +376,7 @@ test("desktop sidebar and mobile bottom-bar/More-sheet layouts work cleanly with
     await desktop.close();
   }
 
-  // 2. Mobile bottom-bar and More-sheet layout
+  // 2. Mobile bottom-bar and More-sheet layout across all six views
   const mobile = await harness.openPoster({
     viewport: "mobile",
     reducedMotion: true,
@@ -323,13 +392,14 @@ test("desktop sidebar and mobile bottom-bar/More-sheet layouts work cleanly with
 
     const mobileNav = mobile.page.getByRole("navigation", { name: "Mobile navigation" });
     assert.equal(await mobileNav.isVisible(), true, "expected mobile bottom bar to be visible");
+    await assertNoHorizontalOverflow(mobile.page, "mobile Overview");
 
     // Navigate via bottom bar tabs
-    await mobileNav.getByRole("link", { name: "Budget" }).click();
-    await mobile.page.getByRole("heading", { level: 1, name: "Budget" }).waitFor();
-
-    await mobileNav.getByRole("link", { name: "Transactions" }).click();
-    await mobile.page.getByRole("heading", { level: 1, name: "Transactions" }).waitFor();
+    for (const item of ["Budget", "Transactions"]) {
+      await mobileNav.getByRole("link", { name: item }).click();
+      await mobile.page.getByRole("heading", { level: 1, name: item }).waitFor();
+      await assertNoHorizontalOverflow(mobile.page, `mobile ${item}`);
+    }
 
     // Navigate via More sheet (Accounts, Trends, Settings)
     for (const item of ["Accounts", "Trends", "Settings"]) {
@@ -339,15 +409,7 @@ test("desktop sidebar and mobile bottom-bar/More-sheet layouts work cleanly with
       await moreNav.getByRole("link", { name: item }).click();
       await mobile.page.getByRole("heading", { level: 1, name: item }).waitFor();
       await moreNav.waitFor({ state: "hidden" });
-
-      const overflow = await mobile.page.evaluate(() => ({
-        innerWidth: window.innerWidth,
-        scrollWidth: document.documentElement.scrollWidth,
-      }));
-      assert.ok(
-        overflow.scrollWidth <= overflow.innerWidth,
-        `expected zero horizontal overflow on mobile ${item}, got ${overflow.scrollWidth} > ${overflow.innerWidth}`
-      );
+      await assertNoHorizontalOverflow(mobile.page, `mobile ${item}`);
     }
 
     // Toggle dark mode from mobile More sheet and verify theme isolation + zero overflow
@@ -366,16 +428,11 @@ test("desktop sidebar and mobile bottom-bar/More-sheet layouts work cleanly with
       bodyBg: getComputedStyle(document.body).backgroundColor,
       topBarBg: getComputedStyle(document.querySelector('[data-demo-top-bar="true"]'))
         .backgroundColor,
-      innerWidth: window.innerWidth,
-      scrollWidth: document.documentElement.scrollWidth,
     }));
     assert.equal(mobileDarkState.isDark, true, "expected dark mode active on mobile");
     assert.equal(mobileDarkState.bodyBg, DARK_CANVAS_RGB);
     assert.equal(mobileDarkState.topBarBg, LIGHT_CANVAS_RGB);
-    assert.ok(
-      mobileDarkState.scrollWidth <= mobileDarkState.innerWidth,
-      `expected zero horizontal overflow on mobile dark mode, got ${mobileDarkState.scrollWidth} > ${mobileDarkState.innerWidth}`
-    );
+    await assertNoHorizontalOverflow(mobile.page, "mobile dark mode");
   } finally {
     await mobile.close();
   }

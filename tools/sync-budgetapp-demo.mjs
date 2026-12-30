@@ -46,38 +46,27 @@ function resolveUpstreamDir({ upstreamDir, env, repoRoot }) {
   return path.resolve(repoRoot, "..", "budgetapp");
 }
 
-async function isDirectory(targetPath) {
+async function statOrNull(targetPath) {
   try {
-    return (await stat(targetPath)).isDirectory();
+    return await stat(targetPath);
   } catch (err) {
     if (err?.code === "ENOENT") {
-      return false;
+      return null;
     }
     throw err;
   }
+}
+
+async function isDirectory(targetPath) {
+  return (await statOrNull(targetPath))?.isDirectory() ?? false;
 }
 
 async function isFile(targetPath) {
-  try {
-    return (await stat(targetPath)).isFile();
-  } catch (err) {
-    if (err?.code === "ENOENT") {
-      return false;
-    }
-    throw err;
-  }
+  return (await statOrNull(targetPath))?.isFile() ?? false;
 }
 
 async function pathExists(targetPath) {
-  try {
-    await stat(targetPath);
-    return true;
-  } catch (err) {
-    if (err?.code === "ENOENT") {
-      return false;
-    }
-    throw err;
-  }
+  return (await statOrNull(targetPath)) !== null;
 }
 
 async function replaceDirectoryAtomically(stageDir, targetDir) {
