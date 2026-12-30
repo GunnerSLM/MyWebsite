@@ -141,24 +141,36 @@ test("stageSite appends truncated assetVersion query strings to local CSS and JS
     );
     assert.match(
       stagedDemoHtml,
-      /href="\.\.\/\.\.\/styles\/tokens\.css\?v=abcdef12"/,
-      "expected Project Demo shared Poster tokens stylesheet to be stamped with 8-char ASSET_VERSION"
+      /href="\.\/assets\/[^"?]+\.css\?v=abcdef12"/,
+      "expected Project Demo bundled stylesheet to be stamped with 8-char ASSET_VERSION"
     );
     assert.match(
       stagedDemoHtml,
-      /href="tokens\.css\?v=abcdef12"/,
-      "expected Project Demo tokens stylesheet to be stamped with 8-char ASSET_VERSION"
+      /src="\.\/assets\/[^"?]+\.js\?v=abcdef12"/,
+      "expected Project Demo bundled entry script to be stamped with 8-char ASSET_VERSION"
     );
-    assert.match(
-      stagedDemoHtml,
-      /href="styles\.css\?v=abcdef12"/,
-      "expected Project Demo stylesheet to be stamped with 8-char ASSET_VERSION"
+    const unstampedLocalCodeRefs = [
+      ...stagedDemoHtml.matchAll(
+        /\b(?:href|src)="((?!https?:|\/\/|data:|\/)[^"?]+\.(?:css|js))"/gi
+      ),
+    ].map((match) => match[1]);
+    assert.deepEqual(
+      unstampedLocalCodeRefs,
+      [],
+      "expected every relative CSS/JS reference in Project Demo index.html to be version-stamped"
     );
-    assert.match(
-      stagedDemoHtml,
-      /src="app\.js\?v=abcdef12"/,
-      "expected Project Demo script to be stamped with 8-char ASSET_VERSION"
-    );
+
+    for (const basePrefix of ["/", "/MyWebsite/"]) {
+      const server = await startStaticServer({ rootDir: outDir, basePrefix });
+      try {
+        await crawlSiteAssets(server.baseUrl, {
+          entry: "projects/budgetapp/",
+          basePrefix,
+        });
+      } finally {
+        await server.close();
+      }
+    }
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }

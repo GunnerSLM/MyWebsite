@@ -1,156 +1,43 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>BudgetApp &mdash; Interactive Project Demo</title>
-  <link rel="icon" type="image/svg+xml" href="../../assets/icon.svg">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-    rel="stylesheet"
-  >
-  <link rel="stylesheet" href="../../styles/tokens.css">
-  <link rel="stylesheet" href="tokens.css">
-  <link rel="stylesheet" href="styles.css">
-</head>
-<body class="demo-body">
-  <header class="demo-topbar" aria-label="Project Demo navigation">
-    <div class="demo-topbar-inner">
-      <div class="demo-topbar-group">
-        <a href="../../" class="demo-topbar-link demo-back-link">
-          <span aria-hidden="true">&larr;</span>
-          <span>Back to Poster</span>
-        </a>
-        <span class="demo-badge">Interactive Demo</span>
-      </div>
-
-      <div class="demo-topbar-group">
-        <button type="button" class="demo-topbar-btn" data-reset-demo>Reset Demo</button>
-        <a
-          href="https://github.com/GunnerSLM/budgetapp"
-          class="demo-topbar-link"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <span>GitHub</span>
-          <span aria-hidden="true">&#8599;</span>
-        </a>
-      </div>
-    </div>
-    <span
-      class="sr-only"
-      role="status"
-      aria-live="polite"
-      aria-atomic="true"
-      data-demo-status
-    ></span>
-  </header>
-
-  <main class="demo-workspace" data-theme="light">
-    <div class="demo-workspace-inner">
-      <div class="demo-workspace-header">
-        <div class="demo-workspace-identity">
-          <h1 class="demo-title">BudgetApp</h1>
-          <p class="demo-subtitle">
-            Local-first personal and household budgeting &mdash; interactive browser preview
-          </p>
-        </div>
-
-        <div class="demo-header-actions">
-          <button
-            type="button"
-            class="demo-primary-btn"
-            data-open-quick-add
-          >
-            <span>+ Quick-Add</span>
-            <kbd class="demo-kbd" aria-hidden="true">N</kbd>
-          </button>
-
-          <button
-            type="button"
-            class="demo-theme-toggle"
-            data-theme-toggle
-            aria-pressed="false"
-          >
-            Dark mode
-          </button>
-        </div>
-      </div>
-
-      <nav class="demo-tabs-nav" aria-label="BudgetApp sections">
-        <div class="demo-tabs" role="tablist" aria-label="BudgetApp views">
-          <button
-            type="button"
-            role="tab"
-            id="tab-overview"
-            class="demo-tab"
-            aria-controls="panel-overview"
-            aria-selected="true"
-            tabindex="0"
-          >Overview</button>
-          <button
-            type="button"
-            role="tab"
-            id="tab-budget"
-            class="demo-tab"
-            aria-controls="panel-budget"
-            aria-selected="false"
-            tabindex="-1"
-          >Budget</button>
-          <button
-            type="button"
-            role="tab"
-            id="tab-transactions"
-            class="demo-tab"
-            aria-controls="panel-transactions"
-            aria-selected="false"
-            tabindex="-1"
-          >Transactions</button>
-        </div>
-      </nav>
-
-      <section
-        id="panel-overview"
-        class="demo-panel"
-        role="tabpanel"
-        aria-labelledby="tab-overview"
-      >
-        <h2 class="demo-panel-heading">Monthly Overview</h2>
-        <p class="demo-panel-copy">
-          High-level household balance, monthly cashflow KPIs, and spending-by-category breakdown.
-        </p>
-      </section>
-
-      <section
-        id="panel-budget"
-        class="demo-panel"
-        role="tabpanel"
-        aria-labelledby="tab-budget"
-        hidden
-      >
-        <h2 class="demo-panel-heading">Monthly Budget</h2>
-        <p class="demo-panel-copy">
-          Grouped expense categories with monthly limits, deterministic rollover carryover, and status tracking.
-        </p>
-      </section>
-
-      <section
-        id="panel-transactions"
-        class="demo-panel"
-        role="tabpanel"
-        aria-labelledby="tab-transactions"
-        hidden
-      >
-        <h2 class="demo-panel-heading">Transactions Ledger</h2>
-        <p class="demo-panel-copy">
-          Searchable expense, income, and transfer ledger with live account balances and Quick-Add.
-        </p>
-      </section>
-    </div>
-  </main>
-
-  <script type="module" src="app.js"></script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>BudgetApp — Personal Budgeting</title>
+    <meta name="theme-color" content="#faf8f5" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="BudgetApp" />
+<link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('budgetapp-theme') || 'system';
+          var dark =
+            pref === 'dark' ||
+            (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) {
+            document.documentElement.classList.add('dark');
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#161514');
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index-B2-sNPGB.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/react-vendor-CAk1FFt5.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-B-Zla2eU.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
 </html>
