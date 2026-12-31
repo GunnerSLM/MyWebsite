@@ -8,14 +8,3 @@ Personal website hosted on GitHub Pages: **[gunnerslm.github.io/MyWebsite](https
 
 - **Poster** (`index.html`): A single-viewport geometric editorial composition presenting the Nameplate, Portrait, Featured Projects, About, and Contact zones.
 - **BudgetApp Project Demo** (`projects/budgetapp/`): A self-contained, ephemeral interactive Project Demo for [BudgetApp](https://gunnerslm.github.io/MyWebsite/projects/budgetapp/) that runs directly in the browser and resets to a fresh state on every visit or reload.
-
-## Local Development
-
-Run the test suite (CSS lint + Playwright checks):
-
-```sh
-npm install
-npm test
-```
-
-To rebuild and sync the vendored BudgetApp Project Demo bundle from an upstream checkout, run `npm run sync:budgetapp-demo`.
