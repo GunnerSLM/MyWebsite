@@ -326,6 +326,11 @@ test("dark/light theme toggle works in-session without touching localStorage, re
     const afterBfcache = await readThemeState();
     assert.equal(afterBfcache.isDarkClass, false, "expected bfcache restore to reset theme to light");
     assert.equal(afterBfcache.bodyBg, LIGHT_CANVAS_RGB);
+    assert.equal(
+      await session.page.getByText("Demo data reset to fresh 12-month sample.").count(),
+      0,
+      "expected bfcache restore to reset silently without a toast"
+    );
 
     // Toggle dark again and also plant stale localStorage keys from older visits
     await session.page.locator("[data-theme-toggle]:visible").click();
@@ -345,7 +350,10 @@ test("dark/light theme toggle works in-session without touching localStorage, re
     assert.equal(afterReload.bodyBg, LIGHT_CANVAS_RGB);
     assert.equal(afterReload.topBarBg, LIGHT_CANVAS_RGB);
 
-    // Navigating back to the Poster keeps the Poster locked to its light palette
+    // Toggle dark again, leave via Back to Poster, and verify Poster stays light AND re-entering resets to light
+    await session.page.locator("[data-theme-toggle]:visible").click();
+    assert.equal((await readThemeState()).isDarkClass, true);
+
     const topBar = session.page.getByRole("region", { name: "Project Demo bar" });
     await Promise.all([
       session.page.waitForURL((url) => !url.pathname.includes("/projects/budgetapp/")),
@@ -362,6 +370,19 @@ test("dark/light theme toggle works in-session without touching localStorage, re
       POSTER_CANVAS_RGB,
       "Poster must remain locked to its light editorial palette"
     );
+
+    // Re-entering BudgetApp starts in light mode again
+    await Promise.all([
+      session.page.waitForURL(/\/projects\/budgetapp\/(?:index\.html)?(?:#\/?)?$/),
+      session.page.locator(".zone-projects a.project-link", { hasText: "BudgetApp" }).click(),
+    ]);
+    await session.page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
+    await session.page
+      .getByRole("region", { name: "Project Demo bar" })
+      .waitFor({ state: "visible" });
+    const afterReentry = await readThemeState();
+    assert.equal(afterReentry.isDarkClass, false, "expected leave/return to reset theme to light");
+    assert.equal(afterReentry.bodyBg, LIGHT_CANVAS_RGB);
   } finally {
     await session.close();
   }
