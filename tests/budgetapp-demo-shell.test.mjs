@@ -103,7 +103,7 @@ test("clicking BudgetApp on the Poster opens the Project Demo in the same tab wi
     ]);
 
     const posterHeading = await session.page.locator("#nameplate-name").textContent();
-    assert.equal(posterHeading?.trim(), "Gunner", "expected navigation back to the Poster");
+    assert.equal(posterHeading?.trim(), "GunnerSLM", "expected navigation back to the Poster");
   } finally {
     await session.close();
   }
@@ -212,7 +212,7 @@ test("HashRouter deep-link and reload work under /MyWebsite/ base path with zero
     ]);
     assert.equal(
       (await session.page.locator("#nameplate-name").textContent())?.trim(),
-      "Gunner"
+      "GunnerSLM"
     );
 
     assert.deepEqual(pageErrors, [], `expected zero page errors, got: ${pageErrors.join("; ")}`);

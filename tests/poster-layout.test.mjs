@@ -97,7 +97,7 @@ test("Poster renders semantic landmarks, heading hierarchy, live region, static 
     assert.equal(structure.hasNav, true, "expected <nav> landmark inside Contact");
     assert.equal(structure.navLabel, "Contact links", "expected accessible label on Contact <nav>");
 
-    assert.deepEqual(structure.h1s, ["Gunner"], "expected single <h1> displaying Gunner");
+    assert.deepEqual(structure.h1s, ["GunnerSLM"], "expected single <h1> displaying GunnerSLM");
     assert.deepEqual(
       structure.h2s,
       ["Featured Projects", "About"],
