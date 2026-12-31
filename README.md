@@ -11,8 +11,6 @@ Personal website hosted on GitHub Pages: **[gunnerslm.github.io/MyWebsite](https
 
 ## Local Development
 
-This is a zero-build static site—open `index.html` directly or serve the repository root with any static file server (for example, `npx serve .` or `python -m http.server`).
-
 Run the test suite (CSS lint + Playwright checks):
 
 ```sh
