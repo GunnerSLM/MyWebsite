@@ -769,7 +769,7 @@ test("Settings end-user tabs work and host/owner-only server admin features are 
   }
 });
 
-test("Mutations persist in localStorage across page reload and Reset Demo restores the clean 12-month seeded dataset", async () => {
+test("Mutations stay in-memory without touching localStorage, reset on reload, bfcache restore, and leave/return, and Reset Demo restores the clean 12-month seeded dataset", async () => {
   const session = await harness.openPoster({
     viewport: "desktopWide",
     reducedMotion: true,
@@ -786,10 +786,10 @@ test("Mutations persist in localStorage across page reload and Reset Demo restor
       trigger: "button",
       type: "expense",
       amount: "18.75",
-      payee: "Persistence Sentinel Espresso",
+      payee: "Ephemeral Sentinel Espresso",
       category: "Coffee & Cafes",
     });
-    await main.getByText("Persistence Sentinel Espresso").first().waitFor({ state: "visible" });
+    await main.getByText("Ephemeral Sentinel Espresso").first().waitFor({ state: "visible" });
 
     // 2. Mutate Budget inline monthly limit (Groceries: $600 -> $650)
     await page.locator("aside").getByRole("link", { name: "Budget", exact: true }).click();
@@ -804,41 +804,107 @@ test("Mutations persist in localStorage across page reload and Reset Demo restor
       .getByRole("button", { name: `$${mutatedGroceriesLimit.toFixed(2)}` })
       .waitFor({ state: "visible" });
 
-    // Verify localStorage holds the persisted demo state
+    // Verify localStorage is untouched
     const storedBeforeReload = await page.evaluate(() =>
       window.localStorage.getItem("budgetapp-demo-state-v1")
     );
-    assert.ok(
-      storedBeforeReload && storedBeforeReload.includes("Persistence Sentinel Espresso"),
-      "expected mutations to be persisted in localStorage"
+    assert.equal(
+      storedBeforeReload,
+      null,
+      "expected demo mutations to stay in-memory without writing to localStorage"
     );
 
-    // 3. Reload the page and verify both mutations survive
-    await page.reload({ waitUntil: "load" });
-    await page.getByRole("heading", { level: 1, name: "Budget" }).waitFor();
-    await groceriesRow
-      .getByRole("button", { name: `$${mutatedGroceriesLimit.toFixed(2)}` })
-      .waitFor({ state: "visible" });
-
+    // Mutations remain alive while navigating between in-app views within the same visit
     await page.locator("aside").getByRole("link", { name: "Transactions", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: "Transactions" }).waitFor();
-    await main.getByText("Persistence Sentinel Espresso").first().waitFor({ state: "visible" });
+    await main.getByText("Ephemeral Sentinel Espresso").first().waitFor({ state: "visible" });
 
-    // 4. Click Reset Demo and verify clean 12-month seeded dataset is restored
+    // 3. Click Reset Demo mid-session and verify clean 12-month seeded dataset is restored
     const topBar = page.getByRole("region", { name: "Project Demo bar" });
     await topBar.getByRole("button", { name: /Reset Demo/i }).click();
     await page
       .getByText("Demo data reset to fresh 12-month sample.")
       .waitFor({ state: "visible" });
+    await main.getByText("Ephemeral Sentinel Espresso").waitFor({ state: "hidden" });
 
-    await main.getByText("Persistence Sentinel Espresso").waitFor({ state: "hidden" });
+    // 4. Mutate again and verify browser reload stays on #/budget while resetting state
+    await addTransaction(page, {
+      trigger: "button",
+      type: "expense",
+      amount: "22.00",
+      payee: "Reload Sentinel Bagel",
+      category: "Coffee & Cafes",
+    });
+    await main.getByText("Reload Sentinel Bagel").first().waitFor({ state: "visible" });
 
-    // Verify Budget limit restored to original seeded value
     await page.locator("aside").getByRole("link", { name: "Budget", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: "Budget" }).waitFor();
+    await editCategoryLimit(page, "Groceries", 50);
+    await groceriesRow
+      .getByRole("button", { name: `$${mutatedGroceriesLimit.toFixed(2)}` })
+      .waitFor({ state: "visible" });
+
+    await page.reload({ waitUntil: "load" });
+    await page.getByRole("heading", { level: 1, name: "Budget" }).waitFor();
+    assert.equal(
+      await page.evaluate(() => window.location.hash),
+      "#/budget",
+      "expected reload to preserve current hash route"
+    );
     await groceriesRow
       .getByRole("button", { name: `$${originalGroceriesLimit.toFixed(2)}` })
       .waitFor({ state: "visible" });
+
+    await page.locator("aside").getByRole("link", { name: "Transactions", exact: true }).click();
+    await page.getByRole("heading", { level: 1, name: "Transactions" }).waitFor();
+    assert.equal(
+      await main.getByText("Reload Sentinel Bagel").count(),
+      0,
+      "expected reload to clear user-created transactions"
+    );
+
+    // 5. Mutate, trigger bfcache pageshow restore, and verify fresh state
+    await addTransaction(page, {
+      trigger: "button",
+      type: "expense",
+      amount: "11.25",
+      payee: "Bfcache Sentinel Tea",
+      category: "Coffee & Cafes",
+    });
+    await main.getByText("Bfcache Sentinel Tea").first().waitFor({ state: "visible" });
+
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    await main.getByText("Bfcache Sentinel Tea").waitFor({ state: "hidden" });
+
+    // 6. Mutate, leave via Back to Poster, re-enter BudgetApp, and verify fresh state
+    await addTransaction(page, {
+      trigger: "button",
+      type: "expense",
+      amount: "15.00",
+      payee: "Leave Sentinel Muffin",
+      category: "Coffee & Cafes",
+    });
+    await main.getByText("Leave Sentinel Muffin").first().waitFor({ state: "visible" });
+
+    await Promise.all([
+      page.waitForURL((url) => !url.pathname.includes("/projects/budgetapp/")),
+      topBar.getByRole("link", { name: /Back to Poster/i }).click(),
+    ]);
+    await Promise.all([
+      page.waitForURL(/\/projects\/budgetapp\/(?:index\.html)?(?:#\/?)?$/),
+      page.locator(".zone-projects a.project-link", { hasText: "BudgetApp" }).click(),
+    ]);
+    await page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
+
+    await page.locator("aside").getByRole("link", { name: "Transactions", exact: true }).click();
+    await page.getByRole("heading", { level: 1, name: "Transactions" }).waitFor();
+    assert.equal(
+      await main.getByText("Leave Sentinel Muffin").count(),
+      0,
+      "expected leaving and re-entering the Project Demo to reset user-created transactions"
+    );
 
     // Verify 12-month seeded dataset is intact on Trends
     await page.locator("aside").getByRole("link", { name: "Trends", exact: true }).click();
@@ -848,7 +914,7 @@ test("Mutations persist in localStorage across page reload and Reset Demo restor
     const incomeCard = main.getByText("Total Income", { exact: true }).first().locator("..");
     assert.ok(
       parseCurrency(await incomeCard.innerText()) > 0,
-      "expected populated 12-month seeded dataset after Reset Demo"
+      "expected populated 12-month seeded dataset after reset"
     );
   } finally {
     await session.close();

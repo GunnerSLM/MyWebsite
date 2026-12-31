@@ -133,7 +133,8 @@ export async function syncBudgetAppDemo({
     resolveMainCheckout,
   });
   const resolvedTarget = path.resolve(targetDir);
-  const distDir = path.join(resolvedUpstream, "client", "dist");
+  const demoDistDir = path.join(resolvedUpstream, "client", "dist-demo");
+  const legacyDistDir = path.join(resolvedUpstream, "client", "dist");
 
   if (!(await isDirectory(resolvedUpstream))) {
     throw new Error(
@@ -143,9 +144,11 @@ export async function syncBudgetAppDemo({
 
   await runBuild(resolvedUpstream);
 
+  const distDir = (await isDirectory(demoDistDir)) ? demoDistDir : legacyDistDir;
+
   if (!(await isDirectory(distDir))) {
     throw new Error(
-      `Compiled BudgetApp demo build output directory not found at ${distDir}. Verify "npm run build:demo" in ${resolvedUpstream} emits client/dist.`
+      `Compiled BudgetApp demo build output directory not found at ${demoDistDir} or ${legacyDistDir}. Verify "npm run build:demo" in ${resolvedUpstream} emits client/dist-demo (or client/dist).`
     );
   }
 

@@ -80,6 +80,35 @@ test("syncBudgetAppDemo triggers build and mirrors compiled client/dist files in
   }
 });
 
+test("syncBudgetAppDemo prefers client/dist-demo when present over legacy client/dist", async () => {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "website-sync-dist-demo-"));
+  const upstreamDir = path.join(tempRoot, "budgetapp");
+  const targetDir = path.join(tempRoot, "website", "projects", "budgetapp");
+  await mkdir(upstreamDir, { recursive: true });
+
+  try {
+    await syncBudgetAppDemo({
+      upstreamDir,
+      targetDir,
+      runBuild: async (cwd) => {
+        await writeFixtureFile(cwd, "client/dist/index.html", "<!doctype html><title>Prod</title>");
+        await writeFixtureFile(
+          cwd,
+          "client/dist-demo/index.html",
+          "<!doctype html><title>Demo</title>"
+        );
+      },
+    });
+
+    assert.equal(
+      await readFile(path.join(targetDir, "index.html"), "utf8"),
+      "<!doctype html><title>Demo</title>"
+    );
+  } finally {
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
 test("syncBudgetAppDemo resolves upstream directory from BUDGETAPP_DIR and falls back to sibling ../budgetapp", async () => {
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "website-sync-resolve-"));
   const repoRoot = path.join(tempRoot, "MyWebsite");

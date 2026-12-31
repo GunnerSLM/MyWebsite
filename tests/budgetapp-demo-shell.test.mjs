@@ -267,7 +267,7 @@ test("Reset Demo restores fresh sample state and announces confirmation", async 
   }
 });
 
-test("dark/light theme toggle persists in BudgetApp while keeping the top bar and Poster locked to light palettes", async () => {
+test("dark/light theme toggle works in-session without touching localStorage, resets to light on reload and bfcache restore, and keeps top bar and Poster light", async () => {
   const session = await harness.openPoster({
     viewport: "desktopWide",
     reducedMotion: true,
@@ -288,6 +288,7 @@ test("dark/light theme toggle persists in BudgetApp while keeping the top bar an
           bodyBg: getComputedStyle(document.body).backgroundColor,
           topBarBg: getComputedStyle(topBar).backgroundColor,
           storedTheme: window.localStorage.getItem("budgetapp-theme"),
+          storedDemoState: window.localStorage.getItem("budgetapp-demo-state-v1"),
         };
       });
 
@@ -295,6 +296,12 @@ test("dark/light theme toggle persists in BudgetApp while keeping the top bar an
     assert.equal(light.isDarkClass, false, "expected demo to start in light mode");
     assert.equal(light.bodyBg, LIGHT_CANVAS_RGB, "expected light BudgetApp canvas");
     assert.equal(light.topBarBg, LIGHT_CANVAS_RGB, "expected light top bar");
+    assert.equal(light.storedTheme, null, "demo must not write budgetapp-theme to localStorage");
+    assert.equal(
+      light.storedDemoState,
+      null,
+      "demo must not write budgetapp-demo-state-v1 to localStorage"
+    );
 
     // Toggle to dark mode via visible desktop sidebar control
     await session.page.locator("[data-theme-toggle]:visible").click();
@@ -306,22 +313,36 @@ test("dark/light theme toggle persists in BudgetApp while keeping the top bar an
       LIGHT_CANVAS_RGB,
       "expected Project Demo top bar to remain light-locked in dark mode"
     );
-    assert.equal(dark.storedTheme, "dark", "expected dark theme preference to persist");
+    assert.equal(dark.storedTheme, null, "demo theme toggle must not write to localStorage");
+    assert.equal(dark.storedDemoState, null, "demo mutations must not write to localStorage");
 
-    // Wait for async demo settings persistence to settle before reloading
-    await session.page.waitForFunction(() =>
-      (window.localStorage.getItem("budgetapp-demo-state-v1") ?? "").includes('"theme":"dark"')
+    // Simulated bfcache restore resets dark mode back to default light
+    await session.page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    await session.page.waitForFunction(
+      () => !document.documentElement.classList.contains("dark")
     );
+    const afterBfcache = await readThemeState();
+    assert.equal(afterBfcache.isDarkClass, false, "expected bfcache restore to reset theme to light");
+    assert.equal(afterBfcache.bodyBg, LIGHT_CANVAS_RGB);
 
-    // Reload preserves dark mode while keeping top bar light
+    // Toggle dark again and also plant stale localStorage keys from older visits
+    await session.page.locator("[data-theme-toggle]:visible").click();
+    assert.equal((await readThemeState()).isDarkClass, true);
+    await session.page.evaluate(() => {
+      window.localStorage.setItem("budgetapp-theme", "dark");
+    });
+
+    // Reload resets to light mode and ignores any stale localStorage theme
     await session.page.reload({ waitUntil: "load" });
     await session.page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
     await session.page
       .getByRole("region", { name: "Project Demo bar" })
       .waitFor({ state: "visible" });
     const afterReload = await readThemeState();
-    assert.equal(afterReload.isDarkClass, true, "expected dark mode to survive reload");
-    assert.equal(afterReload.bodyBg, DARK_CANVAS_RGB);
+    assert.equal(afterReload.isDarkClass, false, "expected reload to reset theme to light");
+    assert.equal(afterReload.bodyBg, LIGHT_CANVAS_RGB);
     assert.equal(afterReload.topBarBg, LIGHT_CANVAS_RGB);
 
     // Navigating back to the Poster keeps the Poster locked to its light palette

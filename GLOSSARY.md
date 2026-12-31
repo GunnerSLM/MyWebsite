@@ -25,7 +25,7 @@ A showcased work item inside **Featured Projects** that links to a **Project Dem
 _Avoid_: Card, repo, case study
 
 **Project Demo**:
-A self-contained interactive page hosted within the site that lets visitors try a **Project** directly in the browser, with links back to the **Poster** and to the external repository.
+A self-contained, ephemeral interactive page hosted within the site that lets visitors try a **Project** directly in the browser and resets to a fresh state on every visit or reload, with links back to the **Poster** and to the external repository.
 _Avoid_: Sandbox, showcase page, microsite
 
 **About**:
